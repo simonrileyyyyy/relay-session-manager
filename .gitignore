@@ -1,0 +1,20 @@
+node_modules/
+dist/
+*.db
+*.db-wal
+*.db-shm
+public/codemirror-bundle.js
+public/pptx-preview-bundle.js
+public/pptx-preview-bundle.js.LEGAL.txt
+public/jsonc-parser-bundle.js
+.DS_Store
+.idea/
+*.pem
+.env
+.cache/
+dev-app-update.yml
+release/
+release-*/
+
+# local agent worktrees
+.claude/worktrees/

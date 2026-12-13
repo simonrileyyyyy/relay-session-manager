@@ -1,0 +1,1077 @@
+// Relay Session Manager chat view: shows a Claude Code session as a conversation instead of a
+// terminal. The conversation is read from the session's own transcript (~/.claude/projects/
+// <folder>/<id>.jsonl); Claude Code keeps running in the terminal underneath, the message box
+// (cl-composer.js) types into it, and the prompts Claude Code draws in the terminal (permission
+// questions, menus) are mirrored as cards with buttons. A Chat / Terminal switch shows the raw
+// terminal whenever it is needed.
+(() => {
+  'use strict';
+  if (window.__clChat) return;
+  window.__clChat = true;
+
+  const MODE_KEY = 'clChatMode:'; // + sessionId -> 'terminal'
+  const IMAGE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+  const VIDEO = /\.(mp4|m4v|webm|mov|mkv|ogv)$/i;
+  const store = new Map(); // sessionId -> state
+  let root = null, tabs = null, shownFor = null, polling = false, lastPoll = 0;
+
+  const globals = () => {
+    try {
+      // eslint-disable-next-line no-undef
+      return { sessions: openSessions, active: activeSessionId, grid: typeof gridViewActive !== 'undefined' && gridViewActive };
+    } catch { return null; }
+  };
+  const activeEntry = () => {
+    const g = globals();
+    if (!g || g.grid || !g.active) return null;
+    const entry = g.sessions.get(g.active);
+    if (!entry || entry.closed || !entry.terminal || !entry.element) return null;
+    if (!entry.element.classList.contains('visible')) return null;
+    return { id: g.active, entry };
+  };
+  // Like activeEntry, but a stopped session still counts: its conversation stays readable.
+  const viewEntry = () => {
+    const g = globals();
+    if (!g || g.grid || !g.active) return null;
+    const entry = g.sessions.get(g.active);
+    if (!entry || !entry.terminal || !entry.element || !entry.element.classList.contains('visible')) return null;
+    return { id: g.active, entry };
+  };
+  const send = (id, data) => { try { window.api.sendInput(id, data); } catch {} };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const fileUrl = (p) => {
+    const parts = String(p).replace(/\\/g, '/').split('/');
+    return 'file:///' + parts.map((x, i) => (i === 0 && /^[a-z]:$/i.test(x) ? x : encodeURIComponent(x))).join('/');
+  };
+  const svg = (d, w = 14, sw = 2.2) => '<svg width="' + w + '" height="' + w + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + sw + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const ICON = {
+    chev: svg('<path d="M9 6l6 6-6 6"/>', 11, 3),
+    image: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="1.8"/><path d="M21 15l-5-5L5 21"/>'),
+    video: svg('<rect x="2" y="5" width="15" height="14" rx="2"/><path d="M17 10l5-3v10l-5-3z"/>'),
+    file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
+  };
+
+  // ------------------------------------------------------------------ markdown
+  // absolute paths: C:\ or C:/ (not the "s:/" inside https://), \\server, and macOS/Linux roots
+  const ABS_START = /^(?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|Volumes|Applications|private|tmp|opt|var|etc|mnt)\/)/;
+  const PATH_RE = /(?:(?<![A-Za-z0-9_/.:-])[A-Za-z]:[\\/]|(?<![\w\\])\\\\|(?<![\w/.:~-])\/(?:Users|home|Volumes|Applications|private|tmp|opt|var|etc|mnt)\/)[^\s<>"'`|*?]*[^\s<>"'`|*?.,;:)\]]/g;
+  function openPath(p) {
+    const here = activeEntry();
+    try { if (here && typeof openFileInPanel === 'function') openFileInPanel(here.id, p); } catch {} // eslint-disable-line no-undef
+  }
+  function inline(text) {
+    // text is raw; returns html. Code spans are set aside first so nothing inside
+    // them is touched, while bold/italic can still wrap them (**`GET /x` returns…**).
+    const keep = []; const hold = (html) => '\u0000' + (keep.push(html) - 1) + '\u0000';
+    let h = esc(String(text).replace(/`([^`\n]+)`/g, (m, code) => hold(ABS_START.test(code.trim()) ? fileLink(code.trim(), true) : '<code>' + esc(code) + '</code>')));
+    // links become placeholders too, so the file-path pass can't touch them
+    h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, t, u) => hold('<a href="' + u + '" target="_blank" rel="noopener">' + t + '</a>'));
+    h = h.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
+    h = h.replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+    h = h.replace(/(^|[\s(])(https?:\/\/[^\s<\u0000]+[^\s<\u0000.,;:)])/g, (m, pre, u) => pre + hold('<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'));
+    h = h.replace(PATH_RE, (m) => fileLink(m.replace(/&amp;/g, '&'), false));
+    return h.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
+  }
+  function fileLink(p, code) {
+    const name = p.split(/[\\/]/).pop();
+    return '<a class="cc-path' + (code ? ' code' : '') + '" data-path="' + esc(p) + '" title="' + esc(p) + '">' + esc(name || p) + '</a>';
+  }
+  function mediaFor(html) {
+    // Pictures and videos named in a block are shown under it.
+    const seen = new Set(), out = [];
+    html.replace(/data-path="([^"]+)"/g, (m, p) => {
+      const path = p.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+      if (seen.has(path)) return m;
+      seen.add(path);
+      if (IMAGE.test(path)) out.push('<div class="cc-media"><img loading="lazy" src="' + esc(fileUrl(path)) + '" data-path="' + esc(path) + '" alt="" onerror="this.parentNode.remove()"></div>');
+      else if (VIDEO.test(path)) out.push('<div class="cc-media"><video controls preload="metadata" src="' + esc(fileUrl(path)) + '#t=0.1" onerror="this.parentNode.remove()"></video></div>');
+      return m;
+    });
+    return out.join('');
+  }
+  function markdown(src) {
+    const lines = String(src).replace(/\r\n/g, '\n').split('\n');
+    let html = '', i = 0;
+    const isTableSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+    const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+    while (i < lines.length) {
+      const line = lines[i];
+      const fence = line.match(/^\s*```\s*([\w+-]*)/);
+      if (fence) {
+        const buf = []; i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+        i++;
+        html += '<pre class="cc-code">' + (fence[1] ? '<span class="cc-lang">' + esc(fence[1]) + '</span>' : '') + '<code>' + esc(buf.join('\n')) + '</code></pre>';
+        continue;
+      }
+      if (!line.trim()) { i++; continue; }
+      const hd = line.match(/^(#{1,6})\s+(.*)$/);
+      if (hd) { const n = Math.min(hd[1].length + 2, 6); html += '<h' + n + '>' + inline(hd[2]) + '</h' + n + '>'; i++; continue; }
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { html += '<hr>'; i++; continue; }
+      if (line.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        const head = cells(line); i += 2;
+        let t = '<div class="cc-table"><table><thead><tr>' + head.map((c) => '<th>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>';
+        while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { t += '<tr>' + cells(lines[i]).map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>'; i++; }
+        html += t + '</tbody></table></div>';
+        continue;
+      }
+      if (/^\s*>/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ''));
+        html += '<blockquote>' + markdown(buf.join('\n')) + '</blockquote>';
+        continue;
+      }
+      const li = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+      if (li) {
+        const ordered = /\d/.test(li[2]);
+        let t = ordered ? '<ol>' : '<ul>';
+        while (i < lines.length) {
+          const m = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+          if (!m) {
+            if (lines[i].trim() && /^\s{2,}/.test(lines[i])) { t = t.replace(/<\/li>$/, ' ' + inline(lines[i].trim()) + '</li>'); i++; continue; }
+            break;
+          }
+          t += '<li' + (m[1].length >= 2 ? ' class="sub"' : '') + '>' + inline(m[3]) + '</li>';
+          i++;
+        }
+        html += t + (ordered ? '</ol>' : '</ul>');
+        continue;
+      }
+      const buf = [];
+      while (i < lines.length && lines[i].trim() && !/^\s*```/.test(lines[i]) && !/^#{1,6}\s/.test(lines[i]) && !/^(\s*)([-*+]|\d+[.)])\s+/.test(lines[i]) && !/^\s*>/.test(lines[i]) && !(lines[i].includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1]))) buf.push(lines[i++]);
+      if (!buf.length) { html += '<p>' + inline(lines[i++]) + '</p>'; continue; }
+      html += '<p>' + buf.map(inline).join('<br>') + '</p>';
+    }
+    return html;
+  }
+
+  // ------------------------------------------------------------------ tools
+  const CAT = {
+    Read: 'read', Glob: 'search', Grep: 'search', LS: 'search',
+    Edit: 'edit', MultiEdit: 'edit', Write: 'write', NotebookEdit: 'edit',
+    Bash: 'run', PowerShell: 'run', BashOutput: 'run', KillShell: 'run',
+    WebFetch: 'web', WebSearch: 'web', Agent: 'agent', Task: 'agent',
+  };
+  const WORDS = {
+    read: ['Read 1 file', 'Read # files'], search: ['1 search', '# searches'], edit: ['Edited 1 file', 'Edited # files'],
+    write: ['Wrote 1 file', 'Wrote # files'], run: ['Ran 1 command', 'Ran # commands'], web: ['1 web lookup', '# web lookups'],
+    agent: ['1 agent', '# agents'], other: ['Used 1 tool', 'Used # tools'],
+  };
+  function toolLabel(name) {
+    if (/^mcp__/.test(name)) return name.split('__').slice(2).join(' ').replace(/_/g, ' ') || 'Tool';
+    return name;
+  }
+  function toolWhat(name, input) {
+    input = input || {};
+    const s = (v) => (v == null ? '' : String(v));
+    if (input.command) return s(input.command);
+    if (input.file_path) return s(input.file_path);
+    if (input.notebook_path) return s(input.notebook_path);
+    if (input.pattern) return s(input.pattern) + (input.path ? '   in ' + s(input.path) : '');
+    if (input.url) return s(input.url);
+    if (input.query) return s(input.query);
+    if (input.description) return s(input.description);
+    if (input.skill) return s(input.skill);
+    if (name === 'TodoWrite') return 'Updated the to-do list';
+    for (const v of Object.values(input)) if (typeof v === 'string' && v.trim()) return v.split('\n')[0];
+    return '';
+  }
+
+  // ------------------------------------------------------------------ state + rendering
+  // What a session used: skills, plugin / MCP tools, files Claude wrote, published artifacts.
+  const SKIP_CMDS = new Set(['model', 'effort', 'remote-control', 'clear', 'compact', 'resume', 'login', 'logout', 'config', 'help', 'exit', 'cost', 'status', 'mcp', 'plugin', 'plugins', 'agents', 'memory', 'permissions', 'init', 'rc', 'context', 'usage', 'rewind', 'ide', 'doctor', 'theme', 'vim', 'fast', 'add-dir']);
+  function newUsed() { return { skills: new Map(), tools: new Map(), files: new Map(), links: new Map(), toolNames: new Map(), n: 0 }; }
+  const bump = (m, k, extra) => { const o = m.get(k) || Object.assign({ count: 0 }, extra || {}); o.count++; o.at = Date.now(); m.delete(k); m.set(k, o); };
+  function noteTool(st, p) {
+    const u = st.used, n = p.name || '', inp = p.input || {};
+    u.toolNames.set(p.id, n); u.n++;
+    if (n === 'Skill' && inp.skill) bump(u.skills, String(inp.skill).replace(/^\//, ''));
+    else if (/^mcp__/.test(n)) { const srv = n.split('__')[1] || n; bump(u.tools, srv.replace(/^plugin_[^_]+_/, '').replace(/^claude_ai_/, '')); }
+    if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(n) && inp.file_path) bump(u.files, String(inp.file_path), { made: n === 'Write' });
+  }
+  function noteResult(st, p) {
+    const n = st.used.toolNames.get(p.id) || '';
+    if (/claude-artifacts__(publish|edit_version)/.test(n)) { const m = String(p.v || '').match(/https:\/\/claude\.ai\/[^\s"')\]]+/); if (m) bump(st.used.links, m[0], { title: (String(p.v).match(/"title"\s*:\s*"([^"]+)"/) || [])[1] || '' }); }
+  }
+  function noteUserText(st, t) {
+    const m = String(t || '').match(/<command-name>\/?([\w:.\-]+)<\/command-name>/);
+    if (m && !SKIP_CMDS.has(m[1])) bump(st.used.skills, m[1]);
+  }
+  window.clChatUsage = (id) => { const st = store.get(id); return st ? st.used : null; };
+  function stateFor(id) {
+    let st = store.get(id);
+    if (!st) {
+      st = { id, offset: 0, missing: false, loaded: false, view: el('div', 'cc-thread'), used: newUsed(), turn: null, group: null, steps: new Map(), lastKind: null, fresh: null };
+      store.set(id, st);
+    }
+    return st;
+  }
+  // Speed: only the newest turns stay in the page; older ones wait in memory behind a
+  // "Show earlier" row. Sessions not looked at for a while are dropped and re-read on return.
+  const KEEP_TURNS = 120, MORE_STEP = 60, EVICT_MS = 10 * 60 * 1000;
+  function trim(st) {
+    const turns = st.view.querySelectorAll(':scope > .cc-turn, :scope > .cc-divider');
+    const extra = turns.length - KEEP_TURNS;
+    if (extra <= 0) return;
+    if (!st.hidden) st.hidden = [];
+    for (let k = 0; k < extra; k++) { st.hidden.push(turns[k]); turns[k].remove(); }
+    moreRow(st);
+  }
+  function moreRow(st) {
+    if (!st.more) {
+      st.more = el('button', 'cc-more');
+      st.more.addEventListener('click', () => {
+        const s = scroller(), before = s.scrollHeight;
+        if (!(st.hidden && st.hidden.length) && st.headStart > 0) return loadOlder(st);
+        const take = st.hidden.splice(Math.max(0, st.hidden.length - MORE_STEP));
+        const frag = document.createDocumentFragment();
+        for (const n of take) frag.appendChild(n);
+        st.more.after(frag);
+        moreRow(st);
+        s.scrollTop += s.scrollHeight - before;
+      });
+    }
+    const n = st.hidden ? st.hidden.length : 0;
+    if (!n && !(st.headStart > 0)) { st.more.remove(); return; }
+    st.more.textContent = n ? 'Show ' + Math.min(n, MORE_STEP) + ' earlier of ' + n : (st.loadingOlder ? 'Loading earlier messages\u2026' : 'Show earlier messages');
+    if (st.more.parentNode !== st.view) st.view.prepend(st.more);
+  }
+  // long sessions: read the next older part of the history from disk and put it above what's shown
+  async function loadOlder(st) {
+    if (st.loadingOlder || !window.api.clTranscriptBefore) return;
+    st.loadingOlder = true; moreRow(st);
+    try {
+      const res = await window.api.clTranscriptBefore(st.id, st.headStart);
+      if (!res || res.error) { st.headStart = 0; return; }
+      const tmp = { id: st.id, view: el('div', 'cc-thread'), used: newUsed(), turn: null, group: null, steps: new Map(), lastKind: null, fresh: null };
+      for (const r of res.records || []) { try { apply(tmp, r); } catch (err) { console.warn('[cl-chat] older record', err); } }
+      st.headStart = res.start || 0;
+      const s = scroller(), before = s ? s.scrollHeight : 0;
+      const frag = document.createDocumentFragment(); while (tmp.view.firstChild) frag.appendChild(tmp.view.firstChild);
+      st.more.after(frag);
+      if (s) s.scrollTop += s.scrollHeight - before;   // keep what you were reading in place
+    } finally { st.loadingOlder = false; moreRow(st); }
+  }
+  function evict() {
+    const g = globals();
+    for (const [id, st] of store) {
+      if (id === shownFor) { st.seen = Date.now(); continue; }
+      if (!g || !g.sessions.has(id) || Date.now() - (st.seen || 0) > EVICT_MS) store.delete(id);
+    }
+  }
+  setInterval(evict, 60 * 1000);
+
+  function startTurn(st, who) {
+    const t = el('div', 'cc-turn ' + who);
+    t.appendChild(el('div', 'cc-who', '<i></i>' + (who === 'you' ? '<span class="nm">You</span><button class="cc-rw" type="button" title="Rewind to before this message"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg><span>Rewind</span></button>' : '<span class="nm">' + esc(st.runtime && st.runtime !== 'claude' && window.smAgentLabel ? window.smAgentLabel(st.runtime) : 'Claude') + '</span>')));
+    st.view.appendChild(t);
+    st.turn = t; st.group = null; st.lastKind = who;
+    return t;
+  }
+  function claudeTurn(st) { return st.lastKind === 'claude' && st.turn ? st.turn : startTurn(st, 'claude'); }
+  function updateGroup(group) {
+    const counts = {};
+    for (const step of group.querySelectorAll('.cc-step')) counts[step.dataset.cat] = (counts[step.dataset.cat] || 0) + 1;
+    const txt = Object.entries(counts).map(([c, n]) => (n === 1 ? WORDS[c][0] : WORDS[c][1].replace('#', n))).join(' · ');
+    const running = group.querySelector('.cc-step.running');
+    group.querySelector('.cc-sum').innerHTML = ICON.chev + '<span>' + esc(txt) + '</span>' + (running ? '<em>running</em>' : '');
+    group.classList.toggle('err', !!group.querySelector('.cc-step.err'));
+  }
+  function addTool(st, part) {
+    const turn = claudeTurn(st);
+    if (!st.group || st.group.parentNode !== turn || turn.lastElementChild !== st.group) {
+      st.group = el('div', 'cc-act');
+      st.group.appendChild(el('button', 'cc-sum'));
+      st.group.appendChild(el('div', 'cc-steps'));
+      turn.appendChild(st.group);
+    }
+    const cat = CAT[part.name] || 'other';
+    const what = toolWhat(part.name, part.input);
+    const step = el('div', 'cc-step running');
+    step.dataset.cat = cat;
+    const isPath = ABS_START.test(what);
+    step.innerHTML = '<div class="cc-step-h"><span class="cc-key">' + esc(toolLabel(part.name)) + '</span>'
+      + (isPath ? fileLink(what, true) : '<code>' + esc(what.length > 400 ? what.slice(0, 400) + '…' : what) + '</code>') + '</div>';
+    if (part.name === 'Edit' && part.input && typeof part.input.old_string === 'string') {
+      const diff = el('pre', 'cc-diff');
+      const lines = [];
+      for (const l of String(part.input.old_string).split('\n').slice(0, 30)) lines.push('<del>- ' + esc(l) + '</del>');
+      for (const l of String(part.input.new_string || '').split('\n').slice(0, 30)) lines.push('<ins>+ ' + esc(l) + '</ins>');
+      diff.innerHTML = lines.join('\n');
+      step.appendChild(diff);
+    }
+    st.group.querySelector('.cc-steps').appendChild(step);
+    st.steps.set(part.id, { step, group: st.group });
+    updateGroup(st.group);
+    if (isPath && (part.name === 'Write' || part.name === 'Edit') && (IMAGE.test(what) || VIDEO.test(what))) turn.insertAdjacentHTML('beforeend', mediaFor(fileLink(what)));
+  }
+  function addResult(st, part) {
+    const hit = st.steps.get(part.id);
+    if (!hit) return;
+    hit.step.classList.remove('running');
+    if (part.err) hit.step.classList.add('err');
+    const v = String(part.v || '').replace(/\s+$/, '');
+    if (v && !hit.step.querySelector('.cc-out')) {
+      const pre = el('pre', 'cc-out');
+      pre.textContent = v;
+      hit.step.appendChild(pre);
+    }
+    updateGroup(hit.group);
+  }
+  function userText(st, text, images) {
+    const raw = String(text || '');
+    const cmd = raw.match(/<command-name>([^<]*)<\/command-name>/);
+    if (cmd && /^\/(model|effort|remote-control|compact)$/.test(cmd[1].trim())) return;
+    if (cmd) {
+      const args = (raw.match(/<command-args>([\s\S]*?)<\/command-args>/) || [])[1] || '';
+      const t = startTurn(st, 'you');
+      t.appendChild(el('div', 'cc-cmd', esc(cmd[1].trim() + (args.trim() ? ' ' + args.trim() : ''))));
+      return;
+    }
+    const out = raw.match(/<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/);
+    if (out) {
+      const clean = out[1].replace(/\x1b\[[0-9;]*m/g, '').trim();
+      const sm = clean.match(/^Set model to `([^`]+)`/) || clean.match(/^Set model to (\S+(?: \d[\d.]*)?)/), km = /^Kept model as/.test(clean), se = clean.match(/^Set effort level to (\w+)/);
+      if (sm || km || se) {
+        if (sm) st.model = sm[1].trim();
+        if (se) st.effort = se[1];
+        if (sm || se) st.view.appendChild(el('div', 'cc-note', esc(sm ? 'Model switched to ' + sm[1].trim() : 'Effort set to ' + se[1])));
+        return;
+      }
+      if (clean) { const t = claudeTurn(st); const pre = el('pre', 'cc-out cc-local'); pre.textContent = clean; t.appendChild(pre); }
+      return;
+    }
+    if (/^<local-command-caveat>|^<system-reminder>|^<bash-(input|stdout|stderr)>|^<task-notification>/.test(raw.trim())) {
+      const bash = raw.match(/<bash-input>([\s\S]*?)<\/bash-input>/);
+      if (bash) { const t = startTurn(st, 'you'); t.appendChild(el('div', 'cc-cmd', '! ' + esc(bash[1].trim()))); }
+      const so = raw.match(/<bash-stdout>([\s\S]*?)<\/bash-stdout>/);
+      if (so && so[1].trim()) { const t = claudeTurn(st); const pre = el('pre', 'cc-out cc-local'); pre.textContent = so[1].trim(); t.appendChild(pre); }
+      return;
+    }
+    if (/^\[Request interrupted by user/.test(raw.trim())) { const t = claudeTurn(st); t.appendChild(el('div', 'cc-note', 'Stopped')); return; }
+    const t = startTurn(st, 'you');
+    if (images.length) {
+      const pics = el('div', 'cc-pics');
+      for (const src of images) { const img = el('img'); img.src = src; img.dataset.zoom = '1'; pics.appendChild(img); }
+      t.appendChild(pics);
+    }
+    const shown = raw.replace(/\s*\[Image #\d+\]/g, '').trim();
+    if (shown) { const m = el('div', 'cc-msg'); m.textContent = shown; t.appendChild(m); }
+  }
+  function apply(st, rec) {
+    if (rec.model) st.model = rec.model;
+    if (rec.effort) st.effort = rec.effort;
+    if (rec.mode) st.mode = rec.mode;
+    if (rec.ctx) st.ctx = rec.ctx;
+    if (rec.k === 'compact') { st.ctx = rec.post || 0; if (rec.auto && rec.pre && st.model) learnCompact(st.model, rec.pre); }
+    if (rec.k === 'meta') return;
+    if (rec.k === 'user') {
+      const images = rec.parts.filter((p) => p.t === 'img').map((p) => p.src);
+      const texts = rec.parts.filter((p) => p.t === 'text').map((p) => p.v);
+      for (const p of rec.parts) if (p.t === 'result') { noteResult(st, p); addResult(st, p); }
+      for (const t of texts) noteUserText(st, t);
+      if ((texts.length || images.length) && st.pq) clearQueued(st, texts.join('\n'));
+      if (texts.length || images.length) { const before = st.turn; userText(st, texts.join('\n'), images); if (rec.uuid && st.turn && st.turn !== before && st.lastKind === 'you' && !st.turn.querySelector('.cc-cmd')) { st.turn.dataset.uuid = rec.uuid; st.turn.dataset.text = texts.join('\n'); markRewound(st); } }
+    } else if (rec.k === 'assistant') {
+      for (const p of rec.parts) {
+        if (p.t === 'text') {
+          if (!p.v.trim() || p.v.trim() === '(no content)') continue;
+          const turn = claudeTurn(st);
+          const html = markdown(p.v);
+          const prose = el('div', 'cc-prose', html);
+          turn.appendChild(prose);
+          const media = mediaFor(html);
+          if (media) turn.insertAdjacentHTML('beforeend', media);
+          st.group = null;
+        } else if (p.t === 'tool') { noteTool(st, p); addTool(st, p); }
+      }
+    } else if (rec.k === 'dur') {
+      if (st.turn && st.lastKind === 'claude') {
+        const s = Math.round(rec.ms / 1000);
+        st.turn.appendChild(el('div', 'cc-took', 'Worked ' + (s >= 60 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : s + 's')));
+      }
+    } else if (rec.k === 'compact') {
+      st.view.appendChild(el('div', 'cc-divider', '<span>Conversation compacted</span>'));
+      st.turn = null; st.lastKind = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ live prompt + status (read from the terminal)
+  function screenLines(entry, count) {
+    const buf = entry.terminal.buffer.active;
+    const end = buf.baseY + buf.cursorY;
+    const out = [];
+    for (let r = Math.max(0, end - count); r <= Math.min(buf.length - 1, end + 6); r++) {
+      const line = buf.getLine(r);
+      out.push(line ? line.translateToString(true) : '');
+    }
+    return out;
+  }
+  const BOX = /[─-╿]/g;
+  let lastCheck = null;
+  function readPrompt(entry) {
+    const lines = screenLines(entry, 40).map((l) => l.replace(BOX, ' ').replace(/\s+$/, ''));
+    let selected = -1;
+    const opts = [];
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const m = lines[i].match(/^\s*(❯|›|>)?\s*(\d{1,2})[.)]\s+(.+)$/);
+      if (m) {
+        opts.unshift({ n: +m[2], text: m[3].trim(), row: i, sel: !!m[1] });
+        if (m[1]) selected = i;
+      } else if (opts.length && lines[i].trim() && !/^\s{3,}\S/.test(lines[i])) break;
+    }
+    if (opts.length < 2 || selected < 0 || opts[0].n !== 1) return readChecklist(lines);
+    for (let k = 1; k < opts.length; k++) if (opts[k].n !== opts[k - 1].n + 1) return null;
+    const q = [];
+    for (let i = opts[0].row - 1; i >= 0 && q.length < 8; i--) {
+      const t = lines[i].trim();
+      if (!t) { if (q.length) break; continue; }
+      if (/^[>❯]\s*$/.test(t)) break;
+      q.unshift(t);
+    }
+    const tail = [];
+    for (let i = opts[opts.length - 1].row + 1; i < lines.length; i++) { const t = lines[i].trim(); if (t) tail.push(t); }
+    return { options: opts, question: q, hint: tail.find((t) => /esc|enter|tab/i.test(t)) || '' };
+  }
+  // Checkbox prompts ("[✓] meshy / [ ] cascadeur / ❯ Enable selected · space to select · esc to reject all")
+  function readChecklist(lines) {
+    let hintRow = -1;
+    for (let i = lines.length - 1; i >= 0; i--) if (/space to (select|toggle)/i.test(lines[i])) { hintRow = i; break; }
+    if (hintRow < 0) return null;
+    const rows = []; let first = -1;
+    for (let i = hintRow - 1; i >= 0; i--) {
+      const t = lines[i];
+      const m = t.match(/^\s*(❯|›|>)?\s*\[\s*([✓✔√xX*]?)\s*\]\s+(.+)$/);
+      if (m) { rows.unshift({ kind: 'item', text: m[3].trim(), on: !!m[2], cur: !!m[1], row: i }); first = i; continue; }
+      if (!t.trim()) { if (rows.some((r) => r.kind === 'item')) break; continue; }
+      if (rows.some((r) => r.kind === 'item')) break;
+      const a = t.match(/^\s*(❯|›|>)?\s*(.+)$/); rows.unshift({ kind: 'action', text: a[2].trim(), cur: !!a[1], row: i });
+    }
+    const items = rows.filter((r) => r.kind === 'item'); if (!items.length) return null;
+    const nav = rows.slice().sort((x, y) => x.row - y.row); nav.forEach((r, k) => { r.idx = k; });
+    const cursor = Math.max(0, nav.findIndex((r) => r.cur));
+    const q = [];
+    for (let i = first - 1; i >= 0 && q.length < 8; i--) { const t = lines[i].trim(); if (!t) { if (q.length > 1) break; continue; } if (/^[>❯]\s*$/.test(t)) break; q.unshift(t); }
+    const hint = lines[hintRow].trim();
+    return { kind: 'check', items, actions: nav.filter((r) => r.kind === 'action'), cursor, question: q, hint, esc: (hint.match(/esc to ([a-z ]+)/i) || [])[1] || 'cancel' };
+  }
+  function readStatus(entry) {
+    const lines = screenLines(entry, 14);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (/esc to interrupt|esc to cancel/i.test(lines[i])) {
+        return lines[i].replace(BOX, ' ').replace(/^[\s·✻✶✳✢*•◦⏺●]+/, '').replace(/\s+/g, ' ').trim();
+      }
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------------ view
+  function build() {
+    const terminals = document.getElementById('terminals');
+    if (!terminals) return false;
+    root = el('div', '');
+    root.id = 'cl-chat';
+    root.innerHTML = '<div class="cc-scroll"><div class="cc-body"></div><div class="cc-live"><div class="cc-ask"></div><div class="cc-busy"></div><div class="cc-bg"></div></div></div><button class="cc-jump" title="Jump to the newest message">' + svg('<path d="M12 5v14M5 12l7 7 7-7"/>', 14, 2.6) + '</button>';
+    tabs = el('div', '');
+    tabs.id = 'cl-chat-tabs';
+    tabs.innerHTML = '<button data-v="chat">Chat</button><button data-v="terminal">Terminal</button>';
+    terminals.appendChild(root);
+    terminals.appendChild(tabs);
+    const scroll = root.querySelector('.cc-scroll');
+    scroll.addEventListener('scroll', () => { root.classList.toggle('away', !nearBottom()); });
+    root.querySelector('.cc-jump').addEventListener('click', () => toBottom());
+    tabs.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || !shownFor) return;
+      localStorage.setItem(MODE_KEY + shownFor, b.dataset.v === 'terminal' ? 'terminal' : 'chat');   // remember either choice, so the default view never overrides it
+      const id = shownFor; shownFor = null; show(id);
+      const here = activeEntry();
+      if (b.dataset.v === 'terminal' && here) here.entry.terminal.focus();
+    });
+    root.addEventListener('click', (e) => {
+      const sum = e.target.closest('.cc-sum');
+      if (sum) { sum.parentNode.classList.toggle('open'); return; }
+      const nv = e.target.closest('[data-nav]');
+      if (nv && shownFor && lastCheck) {
+        const d = +nv.dataset.nav - lastCheck.cursor;
+        send(shownFor, (d > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(d)) + nv.dataset.press);
+        lastCheck = Object.assign({}, lastCheck, { cursor: +nv.dataset.nav });
+        setTimeout(poll, 120); return;
+      }
+      const opt = e.target.closest('[data-key]');
+      if (opt && shownFor) { send(shownFor, opt.dataset.key); setTimeout(poll, 120); return; }
+      const p = e.target.closest('[data-path]');
+      if (p && p.tagName !== 'IMG') { e.preventDefault(); openPath(p.dataset.path); return; }
+      const z = e.target.closest('img[data-zoom], .cc-media img');
+      if (z) { zoom(z.src); return; }
+      const a = e.target.closest('a[href^="http"]');
+      if (a) { e.preventDefault(); try { window.api.openExternal(a.href); } catch {} }
+    });
+    return true;
+  }
+  function zoom(src) {
+    const box = el('div', 'cc-zoom');
+    box.innerHTML = '<img alt="">';
+    box.firstChild.src = src;
+    box.addEventListener('click', () => box.remove());
+    document.body.appendChild(box);
+  }
+  const scroller = () => root.querySelector('.cc-scroll');
+  const nearBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - s.clientHeight < 120; };
+  const toBottom = () => { const s = scroller(); s.scrollTop = s.scrollHeight; root.classList.remove('away'); };
+
+  function show(id) {
+    if (!root && !build()) return;
+    const terminals = document.getElementById('terminals');
+    if (root.parentNode !== terminals) terminals.appendChild(root);
+    const controls = document.getElementById('terminal-header-controls');
+    if (controls && tabs.parentNode !== controls) { controls.prepend(tabs); tabs.classList.add('in-header'); }
+    else if (!controls && tabs.parentNode !== terminals) { terminals.appendChild(tabs); tabs.classList.remove('in-header'); }
+    if (id === shownFor) return;
+    shownFor = id;
+    if (!id) { root.style.display = 'none'; tabs.style.display = 'none'; document.body.classList.remove('cl-chat-on'); return; }
+    // the session's own choice, else the default from Settings → Open sessions in
+    let saved = localStorage.getItem(MODE_KEY + id);
+    if (saved !== 'terminal' && saved !== 'chat') { try { saved = (JSON.parse(localStorage.smUi || '{}').openIn === 'terminal') ? 'terminal' : 'chat'; } catch { saved = 'chat'; } }
+    const mode = saved;
+    tabs.style.display = '';
+    for (const b of tabs.children) b.classList.toggle('on', b.dataset.v === mode);
+    document.body.classList.toggle('cl-chat-on', mode === 'chat');
+    if (mode !== 'chat') { root.style.display = 'none'; return; }
+    root.style.display = '';
+    const st = stateFor(id);
+    st.seen = Date.now();
+    const body = root.querySelector('.cc-body');
+    body.replaceChildren(st.view);
+    renderFresh(st);
+    lastPoll = 0;
+    poll().then(() => requestAnimationFrame(toBottom));
+  }
+  function renderFresh(st) {
+    const empty = !st.view.querySelector('.cc-turn');
+    if (empty && !st.fresh) {
+      st.fresh = el('div', 'cc-fresh', '<h2>What’s the job?</h2><p>Type below to start. Menus and questions show up here as buttons; the Terminal tab shows the raw session any time.</p>');
+      st.view.prepend(st.fresh);
+    } else if (!empty && st.fresh) { st.fresh.remove(); st.fresh = null; }
+  }
+
+  async function poll() {
+    if (polling || !shownFor || !root || root.style.display === 'none') return;
+    const here = viewEntry();
+    if (!here || here.id !== shownFor) return;
+    polling = true;
+    const id = shownFor, st = stateFor(id);
+    try {
+      const stick = nearBottom();
+      if (window.api.clTranscript && Date.now() - lastPoll > (document.hidden ? 4000 : 600)) {
+        lastPoll = Date.now();
+        const res = await window.api.clTranscript(id, st.offset);
+        if (res && res.reset) {
+          try { localStorage.removeItem('rlRewound:' + id); } catch {}
+          store.delete(id); const nst = stateFor(id); nst.seen = Date.now();
+          const body = root.querySelector('.cc-body'); if (shownFor === id && body) body.replaceChildren(nst.view);
+          lastPoll = 0; setTimeout(poll, 0); return;   // the finally below clears `polling`; the fresh read starts after it
+        }
+        if (res && !res.error) {
+          st.missing = !!res.missing;
+          if (res.runtime) st.runtime = res.runtime;
+          if (res.records && res.records.length) {
+            if (res.truncated && !st.offset) { st.headStart = res.start || 0; moreRow(st); }
+            for (const r of res.records) { try { apply(st, r); } catch (err) { console.warn('[cl-chat] record', err); } }
+            trim(st);
+          }
+          if (st.pq && st.pq.parentNode === st.view && st.view.lastElementChild !== st.pq) st.view.appendChild(st.pq);
+          if (typeof res.offset === 'number') st.offset = res.offset;
+          st.loaded = true;
+          renderFresh(st);
+        }
+      }
+      if (shownFor === id) {
+        renderLive(here.entry, id);
+        if (stick) toBottom();
+      }
+    } finally { polling = false; }
+  }
+  let lastAskSig = '';
+  // ---- Rewind: drive Claude Code's own /rewind menu from a button on your message
+  let rewinding = false;
+  function markRewound(st) {
+    let cut = null; try { cut = localStorage.getItem('rlRewound:' + st.id); } catch {}
+    if (!cut) return;
+    const t = st.view.querySelector('.cc-turn[data-uuid="' + CSS.escape(cut) + '"]');
+    if (t) { st.view.querySelectorAll('.rw-cut').forEach((x) => x !== t && x.classList.remove('rw-cut')); t.classList.add('rw-cut'); }
+  }
+  const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+  // ---- messages sent while Claude is busy: Claude Code holds them until its next step, so
+  // they wait at the bottom of the chat (with Send now) until the transcript shows them.
+  function clearQueued(st, text) {
+    const t = norm(text);
+    const items = [...st.pq.querySelectorAll('.cc-q-item')];
+    const hit = items.find((x) => { const q = x.dataset.text; return q ? t.includes(q) || q.includes(t) : true; });
+    if (hit) hit.remove();
+    if (!st.pq.querySelector('.cc-q-item')) { st.pq.remove(); st.pq = null; }
+  }
+  window.addEventListener('cl-sent', (e) => {
+    const d = e.detail || {}; const here = viewEntry();
+    if (!here || here.id !== d.id || !readStatus(here.entry)) return;   // only while Claude is working
+    const st = stateFor(d.id);
+    if (!st.pq) {
+      st.pq = el('div', 'cc-turn you cc-queued');
+      st.pq.innerHTML = '<div class="cc-q-head"><span>Waiting: Claude will read this after its current step</span><button type="button" class="cc-q-now" title="Stop Claude’s current step and send this now">Send now</button></div>';
+      st.pq.querySelector('.cc-q-now').addEventListener('click', async (ev) => {
+        const b = ev.currentTarget; if (b.disabled) return; b.disabled = true; b.textContent = 'Sending…';
+        const h = viewEntry(); if (!h || h.id !== d.id) { b.disabled = false; b.textContent = 'Send now'; return; }
+        window.api.sendInput(d.id, '\x1b');                                // interrupt: Claude Code puts the waiting text back in its input
+        for (let k = 0; k < 30 && readStatus(h.entry); k++) await wait(100);
+        await wait(250);
+        window.api.sendInput(d.id, '\r');                                  // and send it
+        setTimeout(() => { if (b.isConnected) { b.disabled = false; b.textContent = 'Send now'; } }, 4000);
+      });
+    }
+    const item = el('div', 'cc-q-item');
+    item.dataset.text = norm(d.text);
+    item.innerHTML = '<div class="cc-msg">' + (d.text ? esc(d.text) : '') + (d.files ? '<span class="cc-q-files">' + d.files + (d.files === 1 ? ' file' : ' files') + '</span>' : '') + '</div>';
+    st.pq.appendChild(item);
+    st.view.appendChild(st.pq);
+    requestAnimationFrame(toBottom);
+  });
+  // only what is on screen now (old menus further up in the scrollback must not count)
+  function liveLines(entry) {
+    const buf = entry.terminal.buffer.active, rows = entry.terminal.rows || 30, out = [];
+    for (let r = buf.baseY; r < buf.baseY + rows && r < buf.length; r++) { const line = buf.getLine(r); out.push(line ? line.translateToString(true) : ''); }
+    return out;
+  }
+  const menuOpen = (entry) => /esc to (cancel|go back)/.test(screenLines(entry, 8).join('\n'));
+  function menuSel(entry) {
+    const L = liveLines(entry); let i = L.length - 1;
+    for (; i >= 0; i--) if (/^\s*❯\s/.test(L[i]) && !/^\s*❯\s*$/.test(L[i])) break;
+    return i >= 0 ? norm(L[i].replace(/^\s*❯\s*/, '')) : '';
+  }
+  const scrHas = (entry, re) => re.test(liveLines(entry).join('\n'));
+  async function waitFor(entry, re, ms) { for (let t = 0; t < ms; t += 50) { if (scrHas(entry, re)) return true; await wait(50); } return false; }
+  /* Claude Code's rewind question as a centred card: the message, what happens, every option
+     (numbered like Claude's), keys 1-9, arrows + Enter, Esc. Resolves with the option or null. */
+  const RW_HINT = {
+    'restore code and conversation': 'Undo Claude\'s file changes and go back in the chat.',
+    'restore conversation': 'Go back in the chat. Files stay as they are.',
+    'restore code': 'Undo Claude\'s file changes. The chat stays.',
+    'summarize from here': 'Replace this message and everything after it with a short summary.',
+    'summarize up to here': 'Shrink everything before this message into a summary.',
+    'never mind': 'Close without changing anything.',
+  };
+  /* Rewind choices as a small row of buttons right under your message. They show at once,
+     predicted from the chat (code options only if Claude changed files after this message);
+     Claude's own menu is opened in the background and the choice is matched to it by name. */
+  const RW_SHORT = { 'restore code and conversation': 'Restore chat + code', 'restore conversation': 'Restore chat', 'restore code': 'Restore code', 'summarize from here': 'Summarize from here', 'summarize up to here': 'Summarize up to here' };
+  const rwKey = (l) => String(l).toLowerCase().replace(/\s+/g, ' ').trim();
+  function rewindBar(turn, labels) {
+    document.querySelectorAll('#cl-chat .rw-bar').forEach((x) => x.remove());
+    const d = document.createElement('div'); d.className = 'rw-bar';
+    const X = '<button class="x" data-x="1" title="Cancel (Esc)"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    const paint = () => { d.innerHTML = labels.map((l, i) => '<button data-i="' + i + '" title="' + esc(RW_HINT[rwKey(l)] || '') + '"' + (i === 0 ? ' class="go"' : '') + '>' + esc(RW_SHORT[rwKey(l)] || l) + '</button>').join('') + X; };
+    paint();
+    // on the same line as Rewind / You, so it's visible even when the message is long
+    const who = turn.querySelector('.cc-who'); if (who) { who.appendChild(d); turn.classList.add('rw-open'); } else (turn.querySelector('.cc-msg') || turn.lastElementChild).after(d);
+    requestAnimationFrame(() => d.classList.add('on'));
+    let resolve; const picked = new Promise((r) => { resolve = r; }); let closed = false;
+    const close = (v) => { if (closed) return; closed = true; document.removeEventListener('keydown', key, true); document.removeEventListener('mousedown', out, true); d.classList.remove('on'); setTimeout(() => { d.remove(); turn.classList.remove('rw-open'); }, 150); resolve(v); };
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); } };
+    const out = (e) => { if (!d.contains(e.target)) close(null); };
+    document.addEventListener('keydown', key, true); setTimeout(() => document.addEventListener('mousedown', out, true), 0);
+    d.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.x) close(null); else { d.classList.add('busy'); b.classList.add('on'); close(labels[+b.dataset.i]); } });
+    // swap the guessed buttons for the options Claude Code really offers, once they're read
+    const update = (real) => { if (closed || d.classList.contains('busy') || !real.length) return; if (real.join('|') === labels.join('|')) return; labels = real; paint(); };
+    return { picked, update, get closed() { return closed; } };
+  }
+  let rwAbort = null, rwCleanup = null;
+  async function rewindTo(turn) {
+    if (rwAbort) rwAbort.v = true;   // a new click cancels whatever is still preparing
+    if (rwCleanup) { try { await rwCleanup; } catch {} }
+    const toast = window.smToast || (() => {});
+    const here = activeEntry(); if (!here || here.id !== shownFor || rewinding) return;
+    const id = here.id, entry = here.entry;
+    // a Rewind menu left open (e.g. by an interrupted try) is closed first instead of blocking
+    if (/enter to (continue|confirm) · esc to (cancel|go back)/.test(screenLines(entry, 4).join('\n')) && scrHas(entry, /Restore the code and\/or conversation|Restore to the point before/)) { window.api.sendInput(id, '\x1b'); await wait(120); window.api.sendInput(id, '\x1b'); await wait(250); }
+    if (readStatus(entry) || readPrompt(entry)) { toast('Wait until Claude is done'); return; }
+    const text = turn.dataset.text || '', first = norm(text.split('\n').find((l) => l.trim()) || '');
+    if (!first) return;
+    // later turns with the same first line: skip that many matches
+    let skip = 0; for (let n = turn.nextElementSibling; n; n = n.nextElementSibling) if (n.dataset && n.dataset.text && norm(n.dataset.text.split('\n').find((l) => l.trim()) || '') === first) skip++;
+    rewinding = true;
+    // predict the choices: code options only if Claude changed files after this message
+    let changed = false; for (let n = turn.nextElementSibling; n && !changed; n = n.nextElementSibling) if (n.querySelector && n.querySelector('.cc-step[data-cat="edit"], .cc-step[data-cat="write"]')) changed = true;
+    const guess = (changed ? ['Restore code and conversation', 'Restore conversation', 'Restore code'] : ['Restore conversation']).concat(['Summarize from here', 'Summarize up to here']);
+    const ui = rewindBar(turn, guess);
+    const esc2 = async () => {
+      for (let k = 0; k < 3 && menuOpen(entry); k++) { window.api.sendInput(id, '\x1b'); await wait(160); }
+      if (!menuOpen(entry)) window.api.sendInput(id, '\x15');   // clear a "/rewind" left on Claude's input line
+    };
+    const selIs = () => { const sel = menuSel(entry).replace(/…$/, '').trim(); return sel && sel.length >= 3 && (first.startsWith(sel) || sel.startsWith(first)); };
+    // open Claude's menu while the buttons are already showing
+    const ab = { v: false }; rwAbort = ab;
+    const prepare = (async () => {
+      window.api.sendInput(id, '\x15'); await wait(60); window.api.sendInput(id, '/rewind'); await wait(120); window.api.sendInput(id, '\r');
+      if (!await waitFor(entry, /Restore the code and\/or conversation/, 4000)) return { err: 'Could not open Rewind' };
+      if (ab.v) return { err: 'cancelled' };
+      let after = 0; for (let n = turn.nextElementSibling; n; n = n.nextElementSibling) if (n.classList && n.classList.contains('you') && !/^\s*[\/!]/.test(n.dataset.text || '')) after++;
+      window.api.sendInput(id, '\x1b[A'.repeat(after + 1)); await wait(160);
+      const tries = async (dir, max) => { for (let k = 0; k < max && !ab.v; k++) { if (selIs() && skip <= 0) return true; window.api.sendInput(id, dir); await wait(45); } return selIs(); };
+      let found = selIs() || await tries('\x1b[A', 12) || await tries('\x1b[B', 24);
+      for (let k = 0; k < 300 && !found && !ab.v; k++) { window.api.sendInput(id, '\x1b[A'); await wait(60); if (selIs()) { if (skip-- <= 0) found = true; } }
+      if (ab.v) return { err: 'cancelled' };
+      if (!found) return { err: 'That message is before the last compaction, so it can’t be rewound to.' };
+      window.api.sendInput(id, '\r');
+      if (!await waitFor(entry, /Restore to the point before/, 3000)) return { err: 'Could not open Rewind' };
+      const opts = []; for (const l of screenLines(entry, 40)) { const m = l.match(/^\s*(❯\s*)?(\d+)\.\s+(.+?)\s*$/); if (m) opts.push({ n: +m[2], label: m[3], on: !!m[1] }); }
+      return opts.length ? { opts } : { err: 'Could not read the Rewind options' };
+    })();
+    prepare.then((r) => { if (r && r.opts) ui.update(r.opts.map((o) => o.label).filter((l) => !/^never ?mind|^cancel|^nevermind/i.test(l))); }).catch(() => {});
+    try {
+      const choice = await ui.picked;
+      if (!choice) {
+        ab.v = true;
+        rwCleanup = (async () => { try { await prepare; } catch {} await esc2(); })().finally(() => { rwCleanup = null; });
+        return;
+      }
+      const ready = await prepare;
+      if (ready.err) { await esc2(); toast(ready.err); return; }
+      const opts = ready.opts, pick = opts.find((o) => rwKey(o.label) === rwKey(choice));
+      if (!pick) { await esc2(); toast('Claude doesn’t offer “' + (RW_SHORT[rwKey(choice)] || choice) + '” for this message'); return; }
+      let cur = (opts.find((o) => o.on) || opts[0]).n;
+      while (cur < pick.n) { window.api.sendInput(id, '\x1b[B'); await wait(110); cur++; }
+      while (cur > pick.n) { window.api.sendInput(id, '\x1b[A'); await wait(110); cur--; }
+      window.api.sendInput(id, '\r'); await wait(1200);
+      if (/conversation/i.test(pick.label) && !/summar/i.test(pick.label)) {
+        window.api.sendInput(id, '\x15');
+        try { localStorage.setItem('rlRewound:' + id, turn.dataset.uuid); } catch {}
+        markRewound(stateFor(id));
+        const ta = document.querySelector('#cl-composer textarea');
+        if (ta) { ta.value = text; ta.dispatchEvent(new Event('input', { bubbles: true })); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+        toast('Rewound. Your message is back in the box to edit and send.');
+      } else toast(pick.label + ': done');
+    } finally { rewinding = false; }
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('#cl-chat .cc-rw'); if (b) { e.preventDefault(); rewindTo(b.closest('.cc-turn')); } });
+  /* A step only counts as running while Claude is working and the step is in the latest group of
+     the latest reply. Steps that never got a result (interrupted, refused, skipped) are finished. */
+  function settleSteps(st, working) {
+    if (!st || !st.view) return;
+    const runs = st.view.querySelectorAll('.cc-step.running'); if (!runs.length) return;
+    const turns = st.view.querySelectorAll('.cc-turn'); const lastTurn = turns[turns.length - 1];
+    const live = working && lastTurn && lastTurn.classList.contains('claude') ? lastTurn.lastElementChild : null;
+    const touched = new Set();
+    runs.forEach((step) => { const grp = step.closest('.cc-act'); if (grp && grp === live) return; step.classList.remove('running'); if (grp) touched.add(grp); });
+    touched.forEach(updateGroup);
+  }
+  function renderLive(entry, id) {
+    if (rewinding) { const b = root.querySelector('.cc-busy'); if (b) b.style.display = 'none'; return; }
+    const ask = root.querySelector('.cc-ask'), busy = root.querySelector('.cc-busy');
+    const prompt = readPrompt(entry);
+    const sig = prompt ? JSON.stringify(prompt) : '';
+    if (sig !== lastAskSig) {
+      lastAskSig = sig;
+      if (!prompt) { ask.innerHTML = ''; ask.style.display = 'none'; }
+      else {
+        const title = prompt.question.length ? prompt.question[0] : 'Claude is asking';
+        const rest = prompt.question.slice(1);
+        ask.style.display = '';
+        if (prompt.kind === 'check') {
+          lastCheck = prompt;
+          ask.innerHTML = '<div class="cc-ask-strip"><i></i>Needs you</div><div class="cc-ask-body"><div class="cc-ask-q">' + esc(title) + '</div>'
+            + (rest.length ? '<p class="cc-ask-sub">' + esc(rest.join(' ')) + '</p>' : '')
+            + '<div class="cc-checks">' + prompt.items.map((o) => '<button class="cc-check' + (o.on ? ' on' : '') + '" data-nav="' + o.idx + '" data-press=" "><i></i><span>' + esc(o.text) + '</span></button>').join('') + '</div>'
+            + '<div class="cc-ask-a">' + prompt.actions.map((o, i) => '<button class="cc-btn' + (i === 0 ? ' go' : '') + '" data-nav="' + o.idx + '" data-press="\r"><span>' + esc(o.text) + '</span></button>').join('')
+            + '<button class="cc-btn no" data-key="\x1b"><span>' + esc(prompt.esc.replace(/^./, (c) => c.toUpperCase())) + '</span><kbd>Esc</kbd></button></div></div>';
+        } else ask.innerHTML = '<div class="cc-ask-strip"><i></i>Needs you</div><div class="cc-ask-body"><div class="cc-ask-q">' + esc(title) + '</div>'
+          + (rest.length ? (rest.length > 2 || rest.some((l) => /^\s{2,}|[{}();=<>]/.test(l)) ? '<pre class="cc-ask-detail">' + esc(rest.join('\n')) + '</pre>' : '<p class="cc-ask-sub">' + esc(rest.join(' ')) + '</p>') : '')
+          + '<div class="cc-ask-a">' + prompt.options.map((o, i) => '<button class="cc-btn' + (i === 0 ? ' go' : '') + (o.sel ? ' sel' : '') + '" data-key="' + o.n + '"><span>' + esc(o.text) + '</span><kbd>' + o.n + '</kbd></button>').join('')
+          + (prompt.options.some((o) => /never mind|cancel/i.test(o.text)) ? '' : '<button class="cc-btn no" data-key="\x1b"><span>Cancel</span><kbd>Esc</kbd></button>') + '</div></div>';
+      }
+    }
+    const status = prompt ? null : readStatus(entry);
+    busy.style.display = status ? '' : 'none';
+    if (status) { // update the words only, so the working marker keeps animating instead of restarting
+      const words = status.replace(/\(?\s*esc to interrupt\s*\)?/i, '').replace(/[·\s(]+$/, '');
+      const sp = busy.querySelector('span');
+      if (!sp) busy.innerHTML = '<i></i><span>' + esc(words) + '</span><em>Esc to stop</em>';
+      else if (sp.textContent !== words) sp.textContent = words;
+    }
+    // background shells/tasks Claude left running ("1 shell still running" under its last reply)
+    const bgEl = root.querySelector('.cc-bg');
+    if (bgEl) {
+      let bg = '';
+      if (!prompt && !status) for (const l of screenLines(entry, 14)) { const m = l.match(/\b(\d+)\s+((?:background\s+)?(?:shells?|tasks?|agents?|commands?))\s+(?:still\s+)?running\b/i); if (m) { bg = m[1] + ' ' + m[2].toLowerCase() + ' still running'; break; } }
+      if (bgEl.dataset.t !== bg) {
+        bgEl.dataset.t = bg; bgEl.style.display = bg ? '' : 'none';
+        bgEl.innerHTML = bg ? '<i></i><span>' + esc(bg) + '</span><button type="button" class="cc-bg-see">See in Terminal</button>' : '';
+        const b = bgEl.querySelector('.cc-bg-see'); if (b) b.addEventListener('click', () => { const t = tabs && tabs.querySelector('[data-v="terminal"]'); if (t) t.click(); });
+      }
+    }
+    document.body.classList.toggle('cl-chat-asking', !!prompt);
+    settleSteps(store.get(id), !!status || !!prompt);
+    renderInfo(entry, id);
+  }
+
+  // ------------------------------------------------------------------ model · effort · mode in the message box
+  const MODEL_NAMES = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+  function modelName(m) {
+    const x = String(m || '').match(/claude-([a-z]+)-(\d+)(?:-(\d+))?/);
+    if (!x) return m ? String(m) : '';
+    return (MODEL_NAMES[x[1]] || x[1]) + ' ' + x[2] + (x[3] && x[3].length < 3 ? '.' + x[3] : '');
+  }
+  const MODE_NAMES = { bypassPermissions: 'Bypass', acceptEdits: 'Accept edits', plan: 'Plan', default: 'Manual', auto: 'Auto', manual: 'Manual' };
+  function liveMode(entry) {
+    const lines = screenLines(entry, 8).join('\n');
+    if (/bypass permissions on/i.test(lines)) return 'Bypass';
+    if (/plan mode on/i.test(lines)) return 'Plan';
+    if (/accept edits on/i.test(lines)) return 'Accept edits';
+    if (/auto mode on/i.test(lines)) return 'Auto';
+    if (/manual mode on/i.test(lines)) return 'Manual';
+    return null;
+  }
+  const MODEL_OPTS = [['fable', 'Fable 5.2'], ['opus', 'Opus 5.5'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5']];
+  const EFFORT_OPTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'X-High'], ['max', 'Max']];
+  const MODE_OPTS = ['Manual', 'Accept edits', 'Plan', 'Auto', 'Bypass'];
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let switching = false;
+  const MODEL_INFO = { fable: 'Most capable. Best for hard, long work.', opus: 'Strong all-rounder for everyday work.', sonnet: 'Fast and capable. Good for quick jobs.', haiku: 'Fastest and lightest. Simple tasks.' };
+  const EFFORT_INFO = { low: 'Quick answers, least thinking.', medium: 'Balanced thinking for most work.', high: 'Thinks longer before answering.', xhigh: 'Deep thinking for tricky problems.', max: 'Thinks as long as it needs.' };
+  const MODE_INFO = { 'Manual': 'Asks before every change.', 'Accept edits': 'Edits files freely, asks for commands.', 'Plan': 'Plans first, changes nothing.', 'Auto': 'Decides for itself what is safe.', 'Bypass': 'Never asks. Only if the session allows it.' };
+  const GLYPHS = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&/<>';
+  function decode(el, delay) {
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const final = el.textContent, len = final.length, t0 = performance.now() + (delay || 0), dur = 260 + len * 14;
+    const frame = (now) => {
+      const p = Math.max(0, Math.min(1, (now - t0) / dur));
+      const keep = Math.floor(p * len);
+      let out = final.slice(0, keep);
+      for (let i = keep; i < len; i++) out += final[i] === ' ' ? ' ' : GLYPHS[(Math.random() * GLYPHS.length) | 0];
+      el.textContent = out;
+      if (p < 1) requestAnimationFrame(frame); else el.textContent = final;
+    };
+    requestAnimationFrame(frame);
+  }
+  let dropEl = null, optimistic = null;
+  function closeDrop(instant) {
+    const d = dropEl; if (!d) return; dropEl = null;
+    document.querySelectorAll('.cl-composer-info .open').forEach((x) => x.classList.remove('open'));
+    document.removeEventListener('mousedown', d._out, true); document.removeEventListener('keydown', d._key, true);
+    if (instant) { d.remove(); return; }
+    d.classList.add('out'); setTimeout(() => d.remove(), 160);
+  }
+  function pillMenu(anchor, what) {
+    if (dropEl && dropEl._what === what) { closeDrop(); return; }
+    closeDrop(true);
+    const here = activeEntry(); if (!here) return;
+    const id = here.id, st = stateFor(id);
+    const cur = what === 'model' ? modelName(st.model) : what === 'effort' ? String(st.effort || '').toLowerCase() : (liveMode(here.entry) || '');
+    const d = document.createElement('div'); d.className = 'cl-drop ' + what; d._what = what;
+    let items = [];
+    if (what === 'model') items = MODEL_OPTS.map(([v, l]) => ({ v, l, desc: MODEL_INFO[v], on: cur.toLowerCase().startsWith(l.split(' ')[0].toLowerCase()) }));
+    if (what === 'mode') items = MODE_OPTS.map((l) => ({ v: l, l, desc: MODE_INFO[l], on: cur === l }));
+    const title = what === 'model' ? 'Model' : what === 'effort' ? 'Effort' : 'Mode';
+    let body = '';
+    if (what === 'effort') {
+      const idx = Math.max(0, EFFORT_OPTS.findIndex(([v]) => v === cur));
+      body = '<div class="cd-power" data-n="' + (idx + 1) + '">' + EFFORT_OPTS.map(([v, l], i) => '<button class="cd-seg" data-i="' + i + '" data-v="' + v + '" title="' + l + '"><i></i></button>').join('') + '</div>'
+        + '<div class="cd-plabels">' + EFFORT_OPTS.map(([v, l], i) => '<span data-i="' + i + '">' + l + '</span>').join('') + '</div>'
+        + '<div class="cd-pdesc"><b>' + esc((EFFORT_OPTS[idx] || [, ''])[1]) + '</b><span>' + esc(EFFORT_INFO[(EFFORT_OPTS[idx] || [''])[0]] || '') + '</span></div>';
+    } else {
+      body = '<div class="cd-list"><span class="cd-glide"></span>' + items.map((o, i) => '<button class="cd-item' + (o.on ? ' on' : '') + '" data-i="' + i + '" style="--d:' + (i * 28) + 'ms"><span class="cd-dia"></span><span class="cd-txt"><b>' + esc(o.l) + '</b><small>' + esc(o.desc) + '</small></span>' + (o.on ? '<em>Now</em>' : '') + '</button>').join('') + '</div>';
+    }
+    d.innerHTML = '<div class="cd-head"><span>' + title + '</span><em>' + esc(what === 'effort' ? (EFFORT_OPTS.find(([v]) => v === cur) || [, cur])[1] || '' : cur) + '</em></div>' + body;
+    document.body.appendChild(d); dropEl = d; anchor.classList.add('open');
+    const r = anchor.getBoundingClientRect();
+    // span exactly the row of pills: left edge of the first to right edge of the last
+    const pills = [...(anchor.closest('.cl-composer-info') || anchor.parentElement).querySelectorAll('[data-act]')].filter((b) => b.offsetWidth);
+    if (pills.length > 1) {
+      const a0 = pills[0].getBoundingClientRect(), a1 = pills[pills.length - 1].getBoundingClientRect();
+      d.style.minWidth = '0'; d.style.width = Math.round(a1.right - a0.left) + 'px'; d.style.boxSizing = 'border-box';
+      d.style.left = Math.round(a0.left) + 'px';
+    } else d.style.left = Math.max(8, Math.min(r.left - 6, innerWidth - d.offsetWidth - 8)) + 'px';
+    d.style.bottom = (innerHeight - r.top + 10) + 'px';
+    d.style.setProperty('--ox', Math.max(12, r.left - parseFloat(d.style.left) + r.width / 2) + 'px');
+    const pick = (v, l, btn) => {
+      if (btn) btn.classList.add('picked');
+      setTimeout(() => { closeDrop(); if (!(items.find((o) => o.v === v) || {}).on && !(what === 'effort' && v === cur)) doSwitch(id, what, v, l); }, 170);
+    };
+    if (what === 'effort') {
+      const power = d.querySelector('.cd-power'), desc = d.querySelector('.cd-pdesc');
+      const show = (i) => { power.dataset.n = i + 1; d.querySelectorAll('.cd-plabels span').forEach((x) => x.classList.toggle('on', +x.dataset.i === i)); desc.innerHTML = '<b>' + esc(EFFORT_OPTS[i][1]) + '</b><span>' + esc(EFFORT_INFO[EFFORT_OPTS[i][0]]) + '</span>'; };
+      const base = Math.max(0, EFFORT_OPTS.findIndex(([v]) => v === cur)); show(base);
+      power.addEventListener('mouseover', (e) => { const sgm = e.target.closest('.cd-seg'); if (sgm) show(+sgm.dataset.i); });
+      power.addEventListener('mouseleave', () => show(base));
+      power.addEventListener('click', (e) => { const sgm = e.target.closest('.cd-seg'); if (sgm) { const [v, l] = EFFORT_OPTS[+sgm.dataset.i]; power.classList.add('picked'); pick(v, l); } });
+      d._sel = base; d._show = show;
+    } else {
+      const list = d.querySelector('.cd-list'), glide = d.querySelector('.cd-glide');
+      const moveTo = (btn) => { if (!btn) { glide.style.opacity = '0'; return; } glide.style.opacity = '1'; glide.style.transform = 'translateY(' + btn.offsetTop + 'px)'; glide.style.height = btn.offsetHeight + 'px'; };
+      list.addEventListener('mouseover', (e) => { const btn = e.target.closest('.cd-item'); if (btn) { moveTo(btn); d._sel = +btn.dataset.i; } });
+      list.addEventListener('mouseleave', () => moveTo(null));
+      list.addEventListener('click', (e) => { const btn = e.target.closest('.cd-item'); if (btn) { const o = items[+btn.dataset.i]; pick(o.v, o.l, btn); } });
+      d._sel = Math.max(0, items.findIndex((o) => o.on)); d._move = (i) => { const btn = list.children[i + 1]; moveTo(btn); };
+    }
+    d._out = (e) => { if (!d.contains(e.target) && !anchor.contains(e.target)) closeDrop(); };
+    d._key = (e) => {
+      const n = what === 'effort' ? EFFORT_OPTS.length : items.length;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDrop(); return; }
+      const step = what === 'effort' ? { ArrowRight: 1, ArrowLeft: -1, ArrowUp: 1, ArrowDown: -1 }[e.key] : { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (step) { e.preventDefault(); e.stopPropagation(); d._sel = (d._sel + step + n) % n; if (d._show) d._show(d._sel); if (d._move) d._move(d._sel); return; }
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (what === 'effort') { const [v, l] = EFFORT_OPTS[d._sel]; pick(v, l); } else { const o = items[d._sel]; pick(o.v, o.l, d.querySelectorAll('.cd-item')[d._sel]); } }
+    };
+    setTimeout(() => { document.addEventListener('mousedown', d._out, true); document.addEventListener('keydown', d._key, true); }, 0);
+    requestAnimationFrame(() => d.classList.add('in'));
+  }
+  async function doSwitch(id, what, v, label) {
+    const toast = window.smToast || (() => {});
+    const here = activeEntry(); if (!here || here.id !== id) return;
+    if (switching) return;
+    if (readStatus(here.entry) || readPrompt(here.entry)) { toast('Wait until Claude is done'); return; }
+    switching = true;
+    try {
+      if (what === 'mode') {
+        // the default mode shows no "… on" line: that is Manual
+        const cur = () => liveMode(here.entry) || 'Manual';
+        const start = cur();
+        for (let i = 0; i < 6 && cur() !== v; i++) { window.api.sendInput(id, '\x1b[Z'); await wait(450); }
+        if (cur() === v) toast('Mode: ' + label);
+        else {
+          // not offered here: go back to where we started rather than leaving the session in some other mode
+          for (let i = 0; i < 6 && cur() !== start; i++) { window.api.sendInput(id, '\x1b[Z'); await wait(450); }
+          toast(label + ' is not available in this session');
+        }
+      } else {
+        window.api.sendInput(id, '\x15'); await wait(150); // clear Claude's own input line
+        window.api.sendInput(id, '/' + what + ' ' + v); await wait(250);
+        window.api.sendInput(id, '\r'); await wait(1100);
+        if (what === 'model' && /Switch model\?/.test(screenLines(here.entry, 14).join('\n'))) { window.api.sendInput(id, '\r'); await wait(900); }
+        const st = stateFor(id);
+        if (what === 'model') st.model = label; else st.effort = v;
+        toast((what === 'model' ? 'Model: ' : 'Effort: ') + label);
+      }
+    } finally { switching = false; infoSig = ''; renderInfo(here.entry, id); }
+  }
+  let infoSig = '';
+  // ---- context meter: tokens in the session vs. the point where Claude Code auto-compacts
+  const compactAt = (model) => {
+    const learned = +localStorage.getItem('rlCompactAt:' + modelName(model)) || 0;
+    if (learned) return learned;
+    const m = String(model || '').match(/(\d+)[-.]\d+/);
+    return m && +m[1] >= 5 ? 370000 : 160000;
+  };
+  function learnCompact(model, pre) { const k = 'rlCompactAt:' + modelName(model); const old = +localStorage.getItem(k) || 0; if (pre > old) localStorage.setItem(k, String(pre)); }
+  const fmtK = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.round(n / 1000) + 'K';
+  function ctxMenu(b, id) {
+    const st = stateFor(id); const at = compactAt(st.model); const used = st.ctx || 0; const pct = Math.min(100, Math.round(used / at * 100));
+    window.smMenu(b, [
+      { head: fmtK(used) + ' of about ' + fmtK(at) + ' before auto-compact (' + pct + '%)' },
+      { icon: 'archive', label: 'Compact now', hint: 'summarise older turns', run: () => sendCmd(id, '/compact', 'Compacting…') },
+    ]);
+  }
+  async function sendCmd(id, cmd, note) {
+    const toast = window.smToast || (() => {});
+    const here = activeEntry(); if (!here || here.id !== id) return;
+    if (readStatus(here.entry) || readPrompt(here.entry)) { toast('Wait until Claude is done'); return; }
+    window.api.sendInput(id, '\x15'); await wait(150);
+    window.api.sendInput(id, cmd); await wait(120); window.api.sendInput(id, '\r');
+    if (note) toast(note);
+  }
+  function renderInfo(entry, id) {
+    const box = document.querySelector('#cl-composer .cl-composer-box');
+    if (!box) return;
+    let info = box.querySelector('.cl-composer-info');
+    if (!info) {
+      info = el('div', 'cl-composer-info');
+      box.insertBefore(info, box.querySelector('.cl-composer-send'));
+      info.addEventListener('click', (e) => {
+        const b = e.target.closest('button'); if (!b || !shownFor || !window.smMenu) return;
+        if (b.dataset.ctx) { ctxMenu(b, shownFor); return; }
+        pillMenu(b, b.dataset.act);
+      });
+    }
+    const st = stateFor(id);
+    const model = modelName(st.model), effort = st.effort ? st.effort[0].toUpperCase() + st.effort.slice(1) : '';
+    // the footer is hidden while Claude asks a question: keep the last mode it showed
+    const seen = liveMode(entry); if (seen) st.lastMode = seen;
+    const mode = seen || st.lastMode || MODE_NAMES[st.mode] || '';
+    let vals = { model, effort, mode };
+    if (optimistic && optimistic.id === id && Date.now() < optimistic.until) {
+      if (vals[optimistic.what].toLowerCase() === optimistic.label.toLowerCase()) optimistic = null; else vals[optimistic.what] = optimistic.label;
+    }
+    const at = compactAt(st.model), used = st.ctx || 0, pct = used ? Math.min(100, Math.round(used / at * 100)) : 0;
+    const sig = vals.model + '|' + vals.effort + '|' + vals.mode + '|' + pct;
+    if (sig === infoSig && info.childNodes.length) return;
+    const prev = {}; info.querySelectorAll('button[data-act]').forEach((x) => { prev[x.dataset.act] = (x.querySelector('b') || {}).textContent; });
+    infoSig = sig;
+    info.innerHTML = (vals.model ? '<button data-act="model" title="Change model"><small>Model</small><b>' + esc(vals.model) + '</b></button>' : '')
+      + (vals.effort ? '<button data-act="effort" title="Change effort"><small>Effort</small><b>' + esc(vals.effort) + '</b></button>' : '')
+      + (vals.mode ? '<button data-act="mode" title="Change mode"><small>Mode</small><b>' + esc(vals.mode) + '</b></button>' : '')
+      + (used ? '<button data-ctx="1" class="cl-ctx-pill' + (pct >= 90 ? ' hot' : pct >= 70 ? ' warm' : '') + '" title="' + fmtK(used) + ' tokens of about ' + fmtK(at) + ' before Claude auto-compacts"><small>Context</small><b>' + pct + '%</b><i style="--p:' + pct + '%"></i></button>' : '');
+    info.querySelectorAll('button[data-act]').forEach((x) => { const bEl = x.querySelector('b'); if (prev[x.dataset.act] && bEl && prev[x.dataset.act] !== bEl.textContent) { bEl.classList.remove('roll'); void bEl.offsetWidth; bEl.classList.add('roll'); } });
+        if (dropEl) { const o = info.querySelector('[data-act="' + dropEl._what + '"]'); if (o) o.classList.add('open'); }
+  }
+
+
+  // ------------------------------------------------------------------ right-click on any path
+  function pathMenu(p, x, y) {
+    document.querySelectorAll('.cl-ctx').forEach((n) => n.remove());
+    const m = el('div', 'cl-ctx');
+    m.setAttribute('role', 'menu');
+    m.innerHTML = '<div class="p" title="' + esc(p) + '">' + esc(p) + '</div>'
+      + '<button data-c="open">Open in preview</button><button data-c="reveal">Open file location</button>'
+      + '<button data-c="ext">Open with default app</button><hr><button data-c="copy">Copy path</button>';
+    document.body.appendChild(m);
+    m.style.left = Math.max(4, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = Math.max(4, Math.min(y, innerHeight - m.offsetHeight - 8)) + 'px';
+    const close = () => { m.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); };
+    const out = (e) => { if (!m.contains(e.target)) close(); };
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    document.addEventListener('mousedown', out, true);
+    document.addEventListener('keydown', key, true);
+    m.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      try {
+        if (b.dataset.c === 'open') openPath(p);
+        else if (b.dataset.c === 'reveal') { if (window.api.clReveal) window.api.clReveal(p); }
+        else if (b.dataset.c === 'ext') Promise.resolve(window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p)).then((r) => { const tt = window.smToast || (() => {}); if (r && r.error) tt('Could not open: ' + r.error); else if (r && r.revealed) tt('Programs and scripts aren’t run from here; showing it in its folder instead'); });
+        else if (b.dataset.c === 'copy') { if (window.api.writeClipboard) window.api.writeClipboard(p); else navigator.clipboard.writeText(p); }
+      } catch {}
+      close();
+    });
+    const first = m.querySelector('button'); if (first) first.focus();
+  }
+  window.addEventListener('cl-path-menu', (e) => { const d = e.detail || {}; if (d.path) pathMenu(d.path, d.x, d.y); });
+  document.addEventListener('contextmenu', (e) => {
+    const t = e.target.closest && e.target.closest('[data-path], [data-file-path]');
+    if (!t) return;
+    const p = t.dataset.path || t.dataset.filePath;
+    if (!p || !/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(p)) return;
+    e.preventDefault(); e.stopPropagation();
+    pathMenu(p, e.clientX, e.clientY);
+  }, true);
+
+  // Number keys answer a visible prompt when the message box is empty.
+  document.addEventListener('keydown', (e) => {
+    if (!shownFor || !root || root.style.display === 'none' || e.ctrlKey || e.altKey || e.metaKey) return;
+    const ask = root.querySelector('.cc-ask');
+    if (!ask || ask.style.display === 'none') return;
+    // only from the (empty) message box or when nothing is being typed in; never from search, forms or editors
+    const a = document.activeElement;
+    const box = document.querySelector('#cl-composer textarea');
+    const editable = a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.isContentEditable);
+    if (editable && (a !== box || a.value)) return;
+    if (document.querySelector('#sm-veil.on, #sm-np, .sm-menu, #sm-kit, #rw-dlg')) return;
+    const b = /^[1-9]$/.test(e.key) && ask.querySelector('[data-key="' + e.key + '"]');
+    if (b) { e.preventDefault(); e.stopPropagation(); b.click(); }
+  }, true);
+
+  function tick() {
+    const here = viewEntry();
+    show(here ? here.id : null);
+    if (root) root.classList.toggle('ended', !!(here && here.entry.closed));
+    if (here && root && root.style.display !== 'none' && !(document.hidden && Date.now() - lastPoll < 4000)) poll();
+  }
+  const start = () => { setInterval(tick, 300); tick(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+
+})();

@@ -1,0 +1,175 @@
+{
+  "name": "relay-session-manager",
+  "version": "0.1.1",
+  "private": true,
+  "description": "A clean desktop app for running and reading many Claude Code sessions, as chats or terminals.",
+  "author": {
+    "name": "Relay Session Manager contributors",
+    "email": "relay@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/simonrileyyyyy/relay-session-manager",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/simonrileyyyyy/relay-session-manager.git"
+  },
+  "bugs": "https://github.com/simonrileyyyyy/relay-session-manager/issues",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "npm run bundle && electron .",
+    "test": "node --test",
+    "electron": "electron .",
+    "electron-dev": "RELAY_DATA_DIR=\"$HOME/.relay-session-manager-dev\" electron .",
+    "bundle:codemirror": "esbuild public/codemirror-setup.js --bundle --outfile=public/codemirror-bundle.js --format=iife --platform=browser --minify",
+    "generate-icons": "node scripts/generate-icons.js && node scripts/generate-dmg-background.js",
+    "build": "npm run bundle && electron-builder",
+    "build:mac": "npm run bundle && electron-builder --mac && node scripts/postinstall.js",
+    "build:mac:arm64": "npm run bundle && electron-builder --mac --arm64 && node scripts/postinstall.js",
+    "build:win": "npm run bundle && electron-builder --win",
+    "build:linux": "npm run bundle && electron-builder --linux",
+    "release": "npm run bundle && electron-builder --publish always",
+    "postinstall": "node scripts/postinstall.js",
+    "bundle": "npm run bundle:codemirror && npm run bundle:pptx && npm run bundle:jsonc",
+    "bundle:pptx": "esbuild public/pptx-preview.js --bundle --outfile=public/pptx-preview-bundle.js --format=iife --platform=browser --minify",
+    "bundle:jsonc": "esbuild node_modules/jsonc-parser/lib/esm/main.js --bundle --outfile=public/jsonc-parser-bundle.js --format=iife --global-name=JsoncParser --platform=browser --minify"
+  },
+  "dependencies": {
+    "@aiden0z/pptx-renderer": "1.2.4",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/addon-unicode-graphemes": "^0.4.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/addon-webgl": "^0.19.0",
+    "@xterm/xterm": "^6.0.0",
+    "better-sqlite3": "^12.0.0",
+    "dotenv": "^17.4.2",
+    "electron-log": "^5.3.0",
+    "electron-updater": "^6.8.9",
+    "jsonc-parser": "^3.3.1",
+    "marked": "^17.0.4",
+    "morphdom": "^2.7.8",
+    "node-pty": "^1.0.0",
+    "ws": "^8.21.1"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.10.2",
+    "@codemirror/lang-markdown": "^6.5.0",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/merge": "^6.12.1",
+    "@codemirror/search": "^6.6.0",
+    "@codemirror/state": "^6.5.4",
+    "@codemirror/view": "^6.39.16",
+    "@ddietr/codemirror-themes": "^1.5.2",
+    "@napi-rs/canvas": "^0.1.62",
+    "codemirror": "^6.0.2",
+    "electron": "^41.0.0",
+    "electron-builder": "^26.0.0",
+    "electron-reloader": "^1.2.3",
+    "esbuild": "^0.27.3",
+    "png2icons": "^2.0.1"
+  },
+  "build": {
+    "appId": "io.github.relay-session-manager",
+    "productName": "Relay Session Manager",
+    "files": [
+      "src/**/*",
+      "public/**/*",
+      "build/icon.png",
+      "templates/**/*",
+      "node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/better-sqlite3/**",
+      "node_modules/node-pty/**"
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "simonrileyyyyy",
+      "repo": "relay-session-manager"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Relay-Session-Manager-${version}-${arch}.${ext}",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "notarize": false,
+      "identity": "-"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Relay-Session-Manager-Setup-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "pacman"
+      ],
+      "icon": "build/icons",
+      "category": "Development"
+    },
+    "pacman": {
+      "packageName": "relay-session-manager",
+      "artifactName": "relay-session-manager-${version}.${ext}",
+      "depends": [
+        "gtk3",
+        "nss",
+        "libnotify",
+        "libxtst",
+        "libxss",
+        "xdg-utils",
+        "libsecret"
+      ]
+    },
+    "dmg": {
+      "background": "build/dmg-background.png",
+      "iconSize": 100,
+      "window": {
+        "width": 660,
+        "height": 400
+      },
+      "contents": [
+        {
+          "x": 170,
+          "y": 170
+        },
+        {
+          "x": 490,
+          "y": 170,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "productName": "Relay Session Manager",
+  "license": "MIT"
+}

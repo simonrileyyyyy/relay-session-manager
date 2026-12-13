@@ -1,0 +1,45 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column;
+  background: #262624; color: #c2c0b6;
+  font: 13px/1.45 'Segoe UI Variable Text', 'Segoe UI', -apple-system, sans-serif;
+}
+#status, #note { margin: 0; padding: 10px 16px; color: #9c9a92; }
+#status.error { color: #e5707a; }
+#note { font-size: 12px; border-bottom: 1px solid rgba(222,220,209,.12); }
+#root { flex: 1; min-height: 0; overflow: auto; outline: none; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: rgba(222,220,209,.18); border-radius: 8px; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---- Word ---- */
+body.kind-docx #root { background: #1f1e1d; }
+.docx-wrapper { background: transparent !important; padding: 24px 16px !important; }
+.docx-wrapper > section.docx {
+  box-shadow: 0 2px 16px rgba(0,0,0,.45) !important;
+  margin-bottom: 24px !important;
+  max-width: 100%;
+}
+
+/* ---- Spreadsheets ---- */
+#tabs {
+  display: flex; gap: 2px; padding: 8px 10px 0; overflow-x: auto; flex-shrink: 0;
+  border-bottom: 1px solid rgba(222,220,209,.12); background: #1f1e1d;
+}
+#tabs button {
+  font: inherit; color: #9c9a92; background: transparent; border: 0; cursor: pointer;
+  padding: 6px 12px; border-radius: 8px 8px 0 0; white-space: nowrap;
+}
+#tabs button:hover { color: #faf9f5; background: rgba(222,220,209,.07); }
+#tabs button[aria-selected="true"] { color: #faf9f5; background: #262624; box-shadow: inset 0 2px 0 #d97757; }
+body.kind-sheet table { border-collapse: collapse; font-size: 12.5px; }
+body.kind-sheet td, body.kind-sheet th {
+  border: 1px solid rgba(222,220,209,.12); padding: 4px 10px; white-space: nowrap;
+  max-width: 420px; overflow: hidden; text-overflow: ellipsis; color: #dedcd1;
+}
+body.kind-sheet tr:first-child td { position: sticky; top: 0; background: #30302e; color: #faf9f5; font-weight: 600; z-index: 1; }
+body.kind-sheet td.cl-rownum, body.kind-sheet tr:first-child td.cl-rownum {
+  position: sticky; left: 0; background: #1f1e1d; color: #75736b; font-weight: 400; text-align: right; z-index: 2; min-width: 38px;
+}
+body.kind-sheet tr:hover td:not(.cl-rownum) { background: rgba(222,220,209,.05); }

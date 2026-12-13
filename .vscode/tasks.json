@@ -1,0 +1,20 @@
+{
+  // Editor tasks for developing Relay.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Test",
+      "type": "npm",
+      "script": "test",
+      "group": "test",
+      "detail": "Run the full Node test suite"
+    },
+    {
+      "label": "Rebuild editor bundle",
+      "type": "npm",
+      "script": "bundle:codemirror",
+      "group": "build",
+      "detail": "Regenerate the browser CodeMirror bundle"
+    }
+  ]
+}
