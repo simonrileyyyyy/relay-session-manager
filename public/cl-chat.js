@@ -85,7 +85,7 @@
       if (seen.has(path)) return m;
       seen.add(path);
       if (IMAGE.test(path)) out.push('<div class="cc-media"><img loading="lazy" src="' + esc(fileUrl(path)) + '" data-path="' + esc(path) + '" alt="" onerror="this.parentNode.remove()"></div>');
-      else if (VIDEO.test(path)) out.push('<div class="cc-media"><video controls preload="metadata" src="' + esc(fileUrl(path)) + '#t=0.1" onerror="this.parentNode.remove()"></video></div>');
+      else if (VIDEO.test(path)) out.push('<div class="cc-media cc-vid"><video controls preload="metadata" src="' + esc(fileUrl(path)) + '#t=0.1" onerror="this.parentNode.remove()"></video><button type="button" class="cc-fs" title="Full screen (or double-click the video)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>');
       return m;
     });
     return out.join('');
@@ -222,14 +222,14 @@
     if (!st.more) {
       st.more = el('button', 'cc-more');
       st.more.addEventListener('click', () => {
-        const s = scroller(), before = s.scrollHeight;
+        const s = scroller(), before = s.scrollHeight, top0 = s.scrollTop;
         if (!(st.hidden && st.hidden.length) && st.headStart > 0) return loadOlder(st);
         const take = st.hidden.splice(Math.max(0, st.hidden.length - MORE_STEP));
         const frag = document.createDocumentFragment();
         for (const n of take) frag.appendChild(n);
         st.more.after(frag);
         moreRow(st);
-        s.scrollTop += s.scrollHeight - before;
+        if (s.scrollTop === top0) s.scrollTop += s.scrollHeight - before;   // anchoring already kept the place unless you were at the very top
       });
     }
     const n = st.hidden ? st.hidden.length : 0;
@@ -247,10 +247,10 @@
       const tmp = { id: st.id, view: el('div', 'cc-thread'), used: newUsed(), turn: null, group: null, steps: new Map(), lastKind: null, fresh: null };
       for (const r of res.records || []) { try { apply(tmp, r); } catch (err) { console.warn('[cl-chat] older record', err); } }
       st.headStart = res.start || 0;
-      const s = scroller(), before = s ? s.scrollHeight : 0;
+      const s = scroller(), before = s ? s.scrollHeight : 0, top0 = s ? s.scrollTop : 0;
       const frag = document.createDocumentFragment(); while (tmp.view.firstChild) frag.appendChild(tmp.view.firstChild);
       st.more.after(frag);
-      if (s) s.scrollTop += s.scrollHeight - before;   // keep what you were reading in place
+      if (s && s.scrollTop === top0) s.scrollTop += s.scrollHeight - before;   // keep what you were reading in place
     } finally { st.loadingOlder = false; moreRow(st); }
   }
   function evict() {
@@ -479,7 +479,22 @@
     terminals.appendChild(root);
     terminals.appendChild(tabs);
     const scroll = root.querySelector('.cc-scroll');
-    scroll.addEventListener('scroll', () => { root.classList.toggle('away', !nearBottom()); });
+    // Follow new output unless *you* scrolled up. Height changes (a card closing, a picture loading)
+    // no longer count as scrolling away; and anything that resizes while following pins to the bottom.
+    const touched = () => { userScrollAt = Date.now(); };
+    scroll.addEventListener('wheel', touched, { passive: true });
+    scroll.addEventListener('touchmove', touched, { passive: true });
+    scroll.addEventListener('pointerdown', touched, { passive: true });
+    scroll.addEventListener('keydown', touched);
+    scroll.addEventListener('scroll', () => {
+      if (nearBottom()) follow = true;
+      else if (Date.now() - userScrollAt < 900) follow = false;
+      root.classList.toggle('away', !follow);
+    });
+    try {
+      const ro = new ResizeObserver(() => { if (follow && root.style.display !== 'none') { const s = scroller(); s.scrollTop = s.scrollHeight; } });
+      ro.observe(root.querySelector('.cc-body')); ro.observe(root.querySelector('.cc-live'));
+    } catch {}
     root.querySelector('.cc-jump').addEventListener('click', () => toBottom());
     tabs.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || !shownFor) return;
@@ -518,7 +533,8 @@
   }
   const scroller = () => root.querySelector('.cc-scroll');
   const nearBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - s.clientHeight < 120; };
-  const toBottom = () => { const s = scroller(); s.scrollTop = s.scrollHeight; root.classList.remove('away'); };
+  let follow = true, userScrollAt = 0;
+  const toBottom = () => { const s = scroller(); follow = true; s.scrollTop = s.scrollHeight; root.classList.remove('away'); };
 
   function show(id) {
     if (!root && !build()) return;
@@ -542,6 +558,7 @@
     const st = stateFor(id);
     st.seen = Date.now();
     const body = root.querySelector('.cc-body');
+    follow = true;   // a session opens at its newest message
     body.replaceChildren(st.view);
     renderFresh(st);
     lastPoll = 0;
@@ -562,7 +579,7 @@
     polling = true;
     const id = shownFor, st = stateFor(id);
     try {
-      const stick = nearBottom();
+      const stick = follow;
       if (window.api.clTranscript && Date.now() - lastPoll > (document.hidden ? 4000 : 600)) {
         lastPoll = Date.now();
         const res = await window.api.clTranscript(id, st.offset);

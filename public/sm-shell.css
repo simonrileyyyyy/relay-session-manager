@@ -1517,3 +1517,13 @@ html.dgrey body { background: var(--void); }
 #cl-chat .cc-bg-see { height: 22px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--plate-2); color: var(--t2); font: 500 12px/1 var(--body); cursor: pointer; transition: background-color .12s; }
 #cl-chat .cc-bg-see:hover { background: var(--plate-3); color: var(--t1); }
 #cl-chat.ended .cc-bg { display: none !important; }
+
+/* ---- chat video: full-screen button ---- */
+#cl-chat .cc-vid { position: relative; display: inline-block; }
+#cl-chat .cc-fs { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 5px; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
+#cl-chat .cc-vid:hover .cc-fs, #cl-chat .cc-fs:focus-visible { opacity: 1; }
+#cl-chat .cc-fs:hover { background: rgba(0,0,0,.78); }
+
+/* ---- chat scrolling: keep your place when anything above grows (pictures loading, older messages) ---- */
+#cl-chat .cc-scroll { overflow-anchor: auto !important; }
+#cl-chat .cc-live, #cl-chat .cc-more, #cl-chat .cc-queued, #cl-chat .cc-fresh { overflow-anchor: none; }

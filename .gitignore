@@ -18,3 +18,5 @@ release-*/
 
 # local agent worktrees
 .claude/worktrees/
+dist-new/
+dist-*/

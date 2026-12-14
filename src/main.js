@@ -844,7 +844,10 @@ ipcMain.handle('cl-trash-sessions', async (_event, ids) => {
       }
     }
   }
-  return { trashed };
+  // Sessions with no conversation file (never got a first message, or the file is already gone)
+  // are only in Relay's index: take them out of it so they stop showing.
+  for (const id of want) { try { deleteCachedSession(id); } catch {} }
+  return { trashed: Math.max(trashed, want.size) };
 });
 
 const clTxFiles = new Map();
@@ -1739,10 +1742,15 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
   // fresh instead, which is what re-opening a session that never got going
   // means in practice.
   const cachedSession = getCachedSession(sessionId);
+  // a cached Claude row whose file has since gone counts as never written, too
+  let transcriptGone = false;
+  if (cachedSession && !isNew && !isPlainTerminal && (!cachedSession.runtime || cachedSession.runtime === 'claude')) {
+    try { const tp = getHarness('claude').transcriptPath(cachedSession); transcriptGone = !!tp && !fs.existsSync(tp); } catch {}
+  }
   const startFresh = shouldStartFresh({
     isNew,
     isPlainTerminal,
-    hasCachedSession: !!cachedSession,
+    hasCachedSession: !!cachedSession && !transcriptGone,
   });
   if (startFresh && !isNew && !isPlainTerminal) {
     log.info(`[open-terminal] ${sessionId} has no transcript; starting a new session instead of resuming`);

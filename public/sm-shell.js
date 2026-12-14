@@ -636,7 +636,9 @@
     const next = box.cloneNode(false); next.innerHTML = html;
     md(box, next, { childrenOnly: true, onBeforeElUpdated: (a, b) => !a.isEqualNode(b), getNodeKey: (n) => (n.nodeType === 1 && (n.dataset.pid || n.dataset.key)) || n.id || undefined });
   }
+  let sessionDrag = false;
   function renderList(force) {
+    if (sessionDrag) return;   // redrawing mid-drag would pull the row out from under the pointer
     const list = $('sm-list'); if (!list || renaming) return;
     const active = g('activeSessionId');
     const rows = allSessions();
@@ -1221,17 +1223,26 @@
     toast(was ? 'Turning Remote Control off' : 'Turning Remote Control on');
     setTimeout(() => { rcBusy = false; }, 1500);
   }
-  // terminals use the app's background so Terminal view has no grey box
-  const TERM_BG = '#0b0c0e';
-  function matchTerminals() {
+  // Terminals follow the mode: the mode's background everywhere, and in Light a light palette
+  // (dark text, deeper colours) so the raw session stays readable.
+  const LIGHT_TERM = {
+    foreground: '#1f2125', black: '#3a3b3f', red: '#b3343f', green: '#3f7a24', yellow: '#8a6100', blue: '#2f5f9e', magenta: '#8a4aa8', cyan: '#1f7672', white: '#5c5d62',
+    brightBlack: '#6e6f74', brightRed: '#c9414c', brightGreen: '#4d8f2e', brightYellow: '#a07400', brightBlue: '#3a6fb5', brightMagenta: '#9d58bd', brightCyan: '#278a85', brightWhite: '#16181c',
+  };
+  let termSig = '';
+  function matchTerminals(force) {
     const os = g('openSessions'); if (!os || !os.forEach) return;
+    const cs = getComputedStyle(document.documentElement);
+    const bg = (cs.getPropertyValue('--void') || '#0b0c0e').trim(), acc = (cs.getPropertyValue('--accent') || '#b4f02a').trim();
+    const light = document.documentElement.classList.contains('light');
+    const sig = bg + acc + light;
+    const base = g('TERMINAL_THEME') || {};
+    const theme = Object.assign({}, base, light ? LIGHT_TERM : {}, { background: bg, cursorAccent: bg, cursor: acc, selectionBackground: light ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.16)' });
     os.forEach((e) => {
       const t = e && e.terminal; if (!t || !t.options) return;
-      const th = t.options.theme || {};
-      // background, cursor and selection follow Relay's look and the chosen colour theme
-      const acc = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#b4f02a').trim();
-      if (th.background !== TERM_BG || th.cursor !== acc) t.options.theme = Object.assign({}, th, { background: TERM_BG, cursorAccent: TERM_BG, cursor: acc, selectionBackground: 'rgba(255,255,255,0.16)' });
+      if (force || sig !== termSig || t._smSig !== sig) { t.options.theme = theme; t._smSig = sig; }
     });
+    termSig = sig;
   }
   setInterval(() => { if (!document.hidden) matchTerminals(); }, 1500);
   // Error messages from the code Relay is built on show as Relay notices, not grey system boxes.
@@ -1763,6 +1774,7 @@
     document.documentElement.style.setProperty('--accent-rgb', ac.rgb);
     document.documentElement.style.setProperty('--ink', ac.ink);
     // the window buttons are drawn by Windows: hand it this mode's title-bar colours
+    requestAnimationFrame(() => { try { matchTerminals(true); } catch {} });
     requestAnimationFrame(() => { try { const cs = getComputedStyle(document.documentElement); window.api.setTitlebarColors && window.api.setTitlebarColors({ color: cs.getPropertyValue('--void').trim(), symbolColor: light ? '#16181c' : '#ffffff' }); } catch {} });
     document.documentElement.style.setProperty('--chat-size', { s: '15px', m: '16px', l: '18px' }[ui.size] || '16px');
     applyScale(ui.scale || 'auto');
@@ -1905,12 +1917,24 @@
       e.preventDefault(); folderMenu(h, k);
     });
     let dragId = null;
+    // A session drag carries its id under Relay's own type only, so dropping it on the chat, the
+    // message box or a terminal does nothing (plain text would be typed in there).
+    const endDrag = () => {
+      const had = !!dragId; dragId = null; sessionDrag = false;
+      document.body.classList.remove('sm-dragging'); list.querySelectorAll('.dragging, .drop').forEach((n) => n.classList.remove('dragging', 'drop'));
+      if (had) renderList(true);   // catch up on anything that changed while the list was held still
+    };
     list.addEventListener('dragstart', (e) => {
-      const r = e.target.closest('.sm-row'); if (!r) return;
-      dragId = r.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId);
+      const r = e.target.closest('.sm-row'); if (!r || !r.dataset.id) { e.preventDefault(); return; }
+      dragId = r.dataset.id; sessionDrag = true; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('application/x-relay-session', dragId);
       r.classList.add('dragging'); document.body.classList.add('sm-dragging');
     });
-    list.addEventListener('dragend', () => { dragId = null; document.body.classList.remove('sm-dragging'); list.querySelectorAll('.dragging, .drop').forEach((n) => n.classList.remove('dragging', 'drop')); });
+    // The row can be redrawn or scrolled away mid-drag; the end event then never reaches the list,
+    // so listen on the whole window, and drop anything left over on the next press.
+    window.addEventListener('dragend', endDrag, true);
+    window.addEventListener('drop', (e) => { if (dragId && !e.target.closest('#sm-list')) { e.preventDefault(); setTimeout(endDrag, 0); } }, true);
+    window.addEventListener('dragover', (e) => { if (dragId && !e.target.closest('#sm-list')) e.dataTransfer.dropEffect = 'none'; }, true);
+    window.addEventListener('pointerdown', () => { if (dragId) endDrag(); }, true);
     const target = (e) => { const sec = e.target.closest('.sm-sec'); return sec && sec.dataset.key && sec.dataset.key[0] !== '_' ? sec : null; };
     list.addEventListener('dragover', (e) => {
       if (!dragId) return; const sec = target(e);
@@ -1919,9 +1943,10 @@
     });
     list.addEventListener('drop', (e) => {
       const sec = target(e); if (!dragId || !sec) return; e.preventDefault();
-      const x = findSession(dragId); if (!x) return;
+      const x = findSession(dragId); if (!x) { endDrag(); return; }
       const home = x.p.projectPath || x.s.projectPath, to = sec.dataset.key;
-      if (to === home) delete prefs.moved[dragId]; else prefs.moved[dragId] = to;
+      const id = dragId; endDrag();
+      if (to === home) delete prefs.moved[id]; else prefs.moved[id] = to;
       savePrefs(); renderList(true);
       toast(to === home ? 'Back in ' + lastSeg(home) : 'Moved to ' + lastSeg(to));
     });
@@ -1985,4 +2010,30 @@
   }
   const start = () => { tick(); setInterval(tick, 500); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+
+// Videos in the chat: a full-screen button that's always visible (narrow videos hide Chromium's
+// own one in the ⋮ menu), and double-click to go full screen.
+(() => {
+  const fs = (v) => { if (!v) return; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else v.requestFullscreen().catch(() => {}); };
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.cc-fs'); if (!b) return; e.preventDefault(); e.stopPropagation(); fs(b.parentNode.querySelector('video')); }, true);
+  document.addEventListener('dblclick', (e) => { const v = e.target.closest && e.target.closest('.cc-vid video'); if (!v) return; e.preventDefault(); fs(v); }, true);
+})();
+
+// Terminals re-measure whenever their box changes size (switching Chat/Terminal, the message
+// box appearing, window or sidebar resizes), so they always fill down to the bottom.
+(() => {
+  const seen = new WeakSet();
+  const ro = new ResizeObserver((items) => {
+    const os = (() => { try { return eval('openSessions'); } catch { return null; } })();
+    const fit = (() => { try { return eval('fitAndScroll'); } catch { return null; } })();
+    if (!os || !fit) return;
+    for (const it of items) {
+      if (!it.contentRect.height || !it.contentRect.width) continue;
+      os.forEach((e) => { if (e && e.element === it.target && e.fitAddon && !e.closed) fit(e); });
+    }
+  });
+  const watch = () => document.querySelectorAll('#terminals > .terminal-container').forEach((c) => { if (!seen.has(c)) { seen.add(c); ro.observe(c); } });
+  watch();
+  new MutationObserver(watch).observe(document.getElementById('terminals') || document.body, { childList: true });
 })();

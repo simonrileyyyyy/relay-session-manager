@@ -839,6 +839,7 @@
                 if (element._clTarget) open(element._clTarget);
               });
               element.appendChild(expand);
+              player.addEventListener('dblclick', (event) => { event.stopPropagation(); try { player.requestFullscreen(); } catch {} });
             } else {
               const img = document.createElement('img');
               img.src = want.url;
