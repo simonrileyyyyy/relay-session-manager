@@ -297,6 +297,7 @@
     const count = btn.querySelector('.rf-count');
     count.hidden = !files.length; count.textContent = files.length > 99 ? '99+' : files.length;
     const last = r.last;
+    if (!last && !seenEdit.has(id)) seenEdit.set(id, 0);                // no edits yet: Claude's first one counts as new
     if (last && seenEdit.get(id) !== last.n) {
       const first = !seenEdit.has(id); seenEdit.set(id, last.n);
       if (!first) setTimeout(() => follow(last), 0);   // a new edit since this session was opened

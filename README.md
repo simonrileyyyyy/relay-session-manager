@@ -10,34 +10,49 @@ A clean desktop app for running many Claude Code sessions at once, and reading t
 
 Start a session from the **+** menu, type what you want, and answer Claude's questions with a click. Nothing to type in a terminal.
 
-![Starting a session, sending a message and approving a command](docs/media/chat.gif)
+![Starting a session, sending a message and approving Claude's requests](docs/media/chat.gif)
+
+**Code view:** chat, editor and files side by side. Turn on **Follow Claude** and each file opens as Claude edits it, with the change highlighted. Keep or undo each change, or all of them at once, and edit files yourself.
+
+![Claude editing a stylesheet while the editor follows along, then Keep all](docs/media/code.gif)
+
+Make the sessions sidebar **compact** to give the chat more room. Hover the strip to open it; it folds back when you leave, or click the arrow to keep it open.
+
+![The compact sessions strip opening on hover and folding back](docs/media/sidebar.gif)
 
 Switch model, effort and mode from the message box, flip between the chat and the raw terminal, and manage sessions with a right-click.
 
-![Model, effort and mode menus, the chat and terminal switch, and a session's right-click menu](docs/media/menus.gif)
+![Model, effort and mode menus, a session's right-click menu, and the chat and terminal switch](docs/media/menus.gif)
 
 **Projects** keep one piece of work together: notes Claude reads at the start of every chat, a checklist, and the chats working on it.
 
-![Adding notes and a checklist to a project](docs/media/project.gif)
+![Creating a project, adding notes and a checklist](docs/media/project.gif)
+
+Dark, dark grey, grey or light, with six accent colours or your own.
+
+![The same window in Dark, Dark grey, Grey and Light](docs/media/themes.gif)
 
 | Terminal view | Settings |
 | --- | --- |
-| ![The same session in the terminal view](docs/media/terminal.png) | ![Settings with model, effort, permissions, interface size and colour theme](docs/media/settings.png) |
+| ![The same session in the terminal view](docs/media/terminal.png) | ![Settings: model, effort, permissions, Remote Control and reading options](docs/media/settings.png) |
 
 ## What it does
 
 - **Every session in one window.** Sessions from every folder, grouped by folder, with live status: working, waiting for you, idle.
 - **Chat view.** Each session reads like a conversation: your messages, Claude's replies, folded tool steps, inline pictures and videos. Switch to the terminal view at any time.
-- **Answer Claude in place.** Permission prompts and questions show as cards with buttons.
-- **A real message box.** Select, copy, paste, undo, attach photos and files.
+- **Answer Claude in place.** Permission prompts, questions and folder trust show as cards with buttons.
+- **A real message box.** Select, copy, paste, undo, attach photos and files. Messages show the moment you send them, faded until Claude picks them up.
+- **Code view.** Files, an editor with tabs and your chat side by side. Follow Claude's edits live, review each change, Keep or Undo it, and search file names and text inside files from one box.
 - **Model, effort and mode** per session, switched from the message box without typing commands.
 - **Usage limits** with reset times for the 5-hour, weekly and Fable limits.
 - **Projects:** one piece of work in one place: notes Claude reads, a checklist, and the chats working on it.
 - **Folders:** pin, archive, drag sessions between folders, delete a folder's sessions (to the Recycle Bin / Trash, after two confirmations).
+- **Side bars your way:** the sessions sidebar and the Code view's files column can each be Full, Compact or Hidden (Ctrl+B, Ctrl+Alt+B).
 - **Remote Control** toggle for continuing a session from your phone or claude.ai.
 - **File previews:** images, video, audio, PDF, Word, Excel, PowerPoint, Markdown, code.
+- **Terminal shortcuts that work on Windows:** Ctrl+V and Shift+Insert paste, Ctrl+Shift+C copies, Ctrl+Backspace deletes a word.
 - **Interface size:** 100% keeps the same proportions on any screen, or pick 90–150%. Small windows stay tidy.
-- **Colour themes and fonts** in Settings, including any font installed on your PC.
+- **Colour modes, themes and fonts** in Settings: Dark, Dark grey, Grey or Light, six accents or your own colour, and any font installed on your PC.
 - **Updates:** Relay downloads new versions by itself; one click restarts into the update.
 - **Other coding agents** next to Claude Code: their chats show in the same sidebar, and **+** asks which agent to start. See below.
 

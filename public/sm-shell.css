@@ -1649,8 +1649,10 @@ body.rf-resizing, body.rf-resizing * { cursor: col-resize !important; user-selec
 #sm-files .rf-count[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { body.rf-on #rl-files { animation: none; } }
 #rl-files .rf-ib[hidden] { display: none; }
-/* the code area stays dark in Light mode so the syntax colours stay readable */
-html.light #rl-files .rf-cm .cm-editor, html.light #rl-files .rf-cm .cm-gutters { background: #15171a !important; }
+/* Light mode: the editor turns light too. Its dark palette is mirrored (lightness flipped, hues kept),
+   so keywords, strings and diff colours stay the same family, just darker on a light page. */
+html.light #rl-files .rf-cm .cm-editor, html.light #rl-files .rf-cm .cm-gutters { background: #0c0b08 !important; }   /* mirrors to the page's warm off-white */
+html.light #rl-files .rf-cm .cm-editor { filter: invert(1) hue-rotate(180deg); }
 html.light #rl-files .rf-cm { border-top: 1px solid var(--line); }
 #rl-files .rf-cm .cm-mergeView, #rl-files .rf-cm .cm-content { overflow-wrap: anywhere; }
 #cl-chat .cc-steps { box-sizing: border-box; }
