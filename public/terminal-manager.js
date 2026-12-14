@@ -97,7 +97,29 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind } 
     // On Windows/Linux, Ctrl+V is captured by xterm as a control character (0x16)
     // instead of triggering a paste. Return false to block xterm's key pipeline and
     // let Electron's Edit menu { role: 'paste' } handle the actual clipboard paste.
-    if (!isMac && e.key === 'v' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    // Windows/Linux paste: Ctrl+V, Ctrl+Shift+V and Shift+Insert, like Windows Terminal. Done here
+    // rather than through the app menu, so it always works. A picture on the clipboard (no text)
+    // goes to Claude Code as Alt+V, its Windows key for pasting an image.
+    const pasteKey = !isMac && !e.altKey && !e.metaKey && ((e.ctrlKey && (e.key === 'v' || e.key === 'V')) || (e.shiftKey && !e.ctrlKey && e.key === 'Insert'));
+    if (pasteKey) {
+      if (e.type === 'keydown') {
+        e.preventDefault();
+        if (container) container._rlPasteAt = Date.now();
+        Promise.resolve(window.api.rlClipboardRead ? window.api.rlClipboardRead() : null).then((c) => {
+          if (c && c.text) terminal.paste(c.text);
+          else if (c && c.hasImage) window.api.sendInput(getSessionId(), '\x1bv');
+        }).catch(() => {});
+      }
+      return false;
+    }
+    // Ctrl+Shift+C copies the selection (Windows Terminal's copy key)
+    if (!isMac && e.ctrlKey && e.shiftKey && !e.altKey && (e.key === 'C' || e.key === 'c')) {
+      if (e.type === 'keydown' && terminal.hasSelection()) window.api.writeClipboard(terminal.getSelection());
+      return false;
+    }
+    // Ctrl+Backspace / Ctrl+Delete delete a whole word, as in Windows Terminal
+    if (!isMac && e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === 'Backspace' || e.key === 'Delete')) {
+      if (e.type === 'keydown') window.api.sendInput(getSessionId(), e.key === 'Backspace' ? '\x17' : '\x1bd');
       return false;
     }
 
@@ -134,6 +156,8 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind } 
   });
 
   const textarea = container.querySelector('.xterm-helper-textarea');
+  // our own Ctrl+V already pasted: drop the menu's copy of the same paste
+  if (container && container.addEventListener) container.addEventListener('paste', (e) => { if (Date.now() - (container._rlPasteAt || 0) < 600) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   if (textarea) {
     textarea.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.shiftKey || (!isMac && e.ctrlKey)) && !e.altKey && !e.metaKey) {

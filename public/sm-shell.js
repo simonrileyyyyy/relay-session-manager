@@ -82,13 +82,22 @@
     side.innerHTML = '<div id="sm-grip" title="Drag to resize. Double-click to reset."></div>'
       + '<div class="sm-top"><div class="sm-brand" title="Relay Session Manager">' + RELAY_MARK + '<b>Relay</b></div>'
       + '<div class="sm-findrow"><div class="sm-find">' + ICO.find + '<input id="sm-q" placeholder="Find a session" autocomplete="off" spellcheck="false"></div>'
-      + '<button class="sm-newsq" id="sm-new" title="New session (Ctrl+N)" aria-label="New session">' + ICO.plusS + '</button></div></div>'
+      + '<button class="sm-newsq" id="sm-new" title="New session (Ctrl+N)" aria-label="New session">' + ICO.plusS + '</button><button class="sm-newsq" id="sm-collapse" title="Make sessions compact (Ctrl+B)" aria-label="Make sessions compact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button></div></div>'
       + '<div class="sm-mode" id="sm-mode" role="tablist"><span class="sm-thumb"></span><button data-m="sessions" role="tab">Sessions</button><button data-m="projects" role="tab">Projects</button></div>'
+      + '<button id="sm-expand" title="Expand sessions (Ctrl+B)" aria-label="Expand sessions"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
       + '<div id="sm-list" role="navigation" aria-label="Sessions"></div><div id="sm-plist" role="navigation" aria-label="Projects" style="display:none"></div>'
       + '<div class="sm-foot"><div id="sm-meters"></div><div class="sm-foot-row"><button class="sm-sq" id="sm-gear" title="Settings, plans, agent files, stats" aria-label="Menu"><span>' + ICO.gear + '</span></button><span class="info" id="sm-info"></span></div></div>';
     app.insertBefore(side, app.firstChild);
     const tb = $('cl-titlebar');
     if (tb) { tb.insertBefore(side.querySelector('.sm-brand'), tb.firstChild); document.body.classList.add('sm-tb'); }
+    // show/hide the side bars (like VS Code): Sessions on the left, Files on the right in the Code view
+    if (tb) {
+      const pl = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path class="fill" d="M4 5h5v14H4z"/></svg>';
+      const pr = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path class="fill" d="M15 5h5v14h-5z"/></svg>';
+      const panes = document.createElement('div'); panes.className = 'sm-panes';
+      panes.innerHTML = '<button id="sm-pane-l" title="Hide sessions (Ctrl+B)" aria-label="Sessions sidebar">' + pl + '</button><button id="sm-pane-r" title="Hide files (Ctrl+Alt+B)" aria-label="Files column">' + pr + '</button>';
+      tb.appendChild(panes);
+    }
     document.documentElement.style.setProperty('--sm-side-w', prefs.width + 'px');
 
     const bar = document.createElement('header');
@@ -1119,12 +1128,15 @@
     items = items.filter(Boolean).filter((it, i, a) => it !== '-' || (i > 0 && i < a.length - 1 && a[i - 1] !== '-'));
     document.querySelectorAll('.sm-menu').forEach((m) => m.remove());
     const m = document.createElement('div'); m.className = 'sm-menu sm-layer'; m.setAttribute('role', 'menu');
-    m.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : it.head ? '<div class="h">' + esc(it.head) + '</div>' : '<button role="menuitem" data-i="' + i + '"' + (it.danger ? ' class="danger"' : '') + '>' + (ICO[it.icon] || (it.icon === '' ? '<span style="width:16px;flex:none"></span>' : '')) + '<span>' + esc(it.label) + '</span>' + (it.hint ? '<small>' + esc(it.hint) + '</small>' : '') + '</button>').join('');
+    m.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : it.head ? '<div class="h">' + esc(it.head) + '</div>' : '<button role="menuitem" data-i="' + i + '"' + (it.danger ? ' class="danger"' : '') + (it.title ? ' title="' + esc(it.title) + '"' : '') + '>' + (ICO[it.icon] || (it.icon === '' ? '<span style="width:16px;flex:none"></span>' : '')) + '<span>' + esc(it.label) + '</span>' + (it.hint ? '<small>' + esc(it.hint) + '</small>' : '') + '</button>').join('');
     document.body.appendChild(m);
     const r = anchor.getBoundingClientRect();
     const group = anchor.closest('.sm-actions, .smp-acts') || (anchor.matches('.sm-row, .sm-sec-h') ? anchor : null)
       || (anchor.id === 'sm-new' ? anchor.parentElement : null) // the + menu spans the search row, inside the sidebar
-    if (group) { // header menu / sidebar row menu: exactly as wide as what it belongs to
+    if (group && document.body.classList.contains('sm-mini-left') && group.closest && group.closest('#sm-side')) {   // compact strip: open beside it
+      const g = group.getBoundingClientRect();
+      m.style.minWidth = '240px'; m.style.width = 'auto'; m.style.left = Math.round(g.right + 8) + 'px';
+    } else if (group) { // header menu / sidebar row menu: exactly as wide as what it belongs to
       const g = group.getBoundingClientRect();
       m.style.minWidth = '0'; m.style.boxSizing = 'border-box'; m.style.width = Math.round(g.width) + 'px'; m.style.left = Math.round(g.left) + 'px';
     } else m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 10)) + 'px';
@@ -1204,6 +1216,102 @@
   }
   window.smMenu = (a, items, below) => menu(a, items, below);
   window.smToast = (t) => toast(t);
+
+  // ---- side bars: full / compact / hidden (remembered)
+  const PANES = 'smPanes';
+  const panesGet = () => { try { return JSON.parse(localStorage.getItem(PANES) || '{}'); } catch { return {}; } };
+  const codeOn = () => document.body.classList.contains('rl-code-on');
+  const PCLS = { left: ['sm-mini-left', 'sm-hide-left'], right: ['rl-mini-files', 'rl-hide-files'] };
+  const norm = (v) => v === 'mini' || v === 'hidden' ? v : v === false ? 'hidden' : 'full';
+  let peeking = false;
+  function paneGet(side) { if (side === 'left' && peeking) return 'mini'; const [m, h] = PCLS[side]; return document.body.classList.contains(h) ? 'hidden' : document.body.classList.contains(m) ? 'mini' : 'full'; }
+  let animT = 0;
+  function animate(ms) { document.body.classList.add('pane-anim'); clearTimeout(animT); animT = setTimeout(() => document.body.classList.remove('pane-anim'), ms || 260); }
+  function paneApply(side, v, save) {
+    animate();
+    if (side === 'left' && peeking) endPeek(true, true);
+    const [m, h] = PCLS[side]; v = norm(v);
+    document.body.classList.toggle(m, v === 'mini'); document.body.classList.toggle(h, v === 'hidden');
+    if (save) { const o = panesGet(); o[side] = v; try { localStorage.setItem(PANES, JSON.stringify(o)); } catch {} }
+    paneState(); setTimeout(() => window.dispatchEvent(new Event('resize')), 30);
+  }
+  function paneState() {
+    const l = $('sm-pane-l'), r = $('sm-pane-r'); if (!l || !r) return;
+    const L = paneGet('left'), R = paneGet('right');
+    l.classList.toggle('on', L === 'full'); l.title = (L === 'full' ? 'Make sessions compact' : 'Expand sessions') + ' (Ctrl+B)';
+    r.hidden = !codeOn(); r.classList.toggle('on', R === 'full'); r.title = (R === 'full' ? 'Make files compact' : 'Expand files') + ' (Ctrl+Alt+B)';
+  }
+  const flip = (side) => paneApply(side, paneGet(side) === 'full' ? 'mini' : 'full', true);
+  window.smPaneGet = paneGet;
+  window.smPaneSet = (side, v) => paneApply(side, v, true);
+  { const p = panesGet(); paneApply('left', p.left, false); paneApply('right', p.right, false); }
+  document.addEventListener('click', (e) => { if (e.target.closest('#sm-expand')) paneApply('left', 'full', true); else if (e.target.closest('#sm-collapse')) paneApply('left', 'mini', true); else if (e.target.closest('#sm-pane-l')) flip('left'); else if (e.target.closest('#sm-pane-r')) flip('right'); });
+  window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || (e.key !== 'b' && e.key !== 'B')) return;
+    if (e.target.closest && e.target.closest('.xterm')) return;      // Ctrl+B stays a terminal key there
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.altKey) { if (codeOn()) flip('right'); } else flip('left');
+  }, true);
+  // compact sessions strip: the name shows on hover; clicking the strip's search/tabs area expands it
+  document.addEventListener('mouseover', (e) => {
+    if (!document.body.classList.contains('sm-mini-left')) return;
+    const r = e.target.closest && e.target.closest('#sm-side .sm-row'); if (r && !r.title) { const t = r.querySelector('.txt'); if (t) r.title = t.textContent.trim(); }
+  });
+  document.addEventListener('click', (e) => {
+    if (document.body.classList.contains('sm-mini-left') && e.target.closest('#sm-side .sm-find, #sm-side .sm-sec-h')) { e.preventDefault(); paneApply('left', 'full', true); }
+  }, true);
+  // hovering the compact Sessions strip opens the full list over the chat until the mouse leaves
+  let peekIn = 0, peekOut = 0;
+  // the sidebar really opens (the chat makes room) and folds back when the mouse leaves
+  let peekDone = 0;
+  const fullW = () => Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sm-side-w')) || 300);
+  function startPeek() {
+    const side = $('sm-side'); if (!side || peeking) return;
+    clearTimeout(peekDone);
+    document.body.classList.remove('sm-peek-fold');
+    if (!document.body.classList.contains('sm-peek')) {
+      if (!document.body.classList.contains('sm-mini-left')) return;
+      side.style.width = side.getBoundingClientRect().width + 'px';
+      document.body.classList.add('sm-peek'); document.body.classList.remove('sm-mini-left');
+      void side.offsetWidth;                                           // start from the strip's width
+    }
+    peeking = true; animate(320);
+    side.style.setProperty('--peek-w', fullW() + 'px');
+    side.style.width = fullW() + 'px';
+    peekDone = setTimeout(() => window.dispatchEvent(new Event('resize')), 240);
+  }
+  function endPeek(keepFull, now) {
+    if (!peeking && !document.body.classList.contains('sm-peek')) return;
+    clearTimeout(peekOut); clearTimeout(peekDone); peeking = false;
+    const side = $('sm-side');
+    const settle = (full) => {
+      document.body.classList.remove('sm-peek', 'sm-peek-fold');
+      if (!full) document.body.classList.add('sm-mini-left', 'sm-mini-in');
+      setTimeout(() => document.body.classList.remove('sm-mini-in'), 220);
+      if (side) side.style.width = '';
+      window.dispatchEvent(new Event('resize'));
+    };
+    if (keepFull || now || !side) { settle(keepFull); return; }
+    animate(320);
+    document.body.classList.add('sm-peek-fold');                       // list fades out while it narrows
+    side.style.width = '60px';                                          // fold back, then switch to the strip layout
+    peekDone = setTimeout(() => { if (!peeking) settle(false); }, 210);
+  }
+  document.addEventListener('mouseover', (e) => {
+    const inSide = e.target.closest && e.target.closest('#sm-side');
+    if (inSide) {
+      clearTimeout(peekOut);
+      if (!peeking && (document.body.classList.contains('sm-mini-left') || document.body.classList.contains('sm-peek')) && !e.target.closest('#sm-new, #sm-expand')) { clearTimeout(peekIn); peekIn = setTimeout(startPeek, document.body.classList.contains('sm-peek') ? 0 : 70); }
+    } else {
+      clearTimeout(peekIn);
+      if (peeking && !(e.target.closest && e.target.closest('.sm-menu'))) { clearTimeout(peekOut); peekOut = setTimeout(() => { if (!document.querySelector('.sm-menu')) endPeek(); }, 120); }
+    }
+  });
+  document.addEventListener('mouseleave', () => { clearTimeout(peekIn); if (peeking && !document.querySelector('.sm-menu')) endPeek(); });
+  document.addEventListener('click', (e) => { if (peeking && e.target.closest('#sm-collapse')) { e.stopImmediatePropagation(); paneApply('left', 'full', true); } }, true);   // "keep open"
+  document.addEventListener('mouseover', (e) => { const c = e.target.closest && e.target.closest('#sm-collapse'); if (c) c.title = peeking ? 'Keep sessions open (Ctrl+B)' : 'Make sessions compact (Ctrl+B)'; });
+  new MutationObserver(paneState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  setTimeout(paneState, 0);
   // Remote Control: Claude Code shows "/rc" at the end of its status line while it is connected
   function liveEntry() { const id = g('activeSessionId'), os = g('openSessions'); const e = id && os && os.get(id); return e && e.terminal ? { id, e } : null; }
   function remoteState() {
@@ -1254,15 +1362,30 @@
     e.classList.remove('on'); void e.offsetWidth; e.classList.add('on');
     clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 1400);
   }
+  // One toast at a time, at the top of the main area under the header. A new message
+  // updates the one on screen instead of replacing it, so nothing flickers.
+  let toastEl = null, toastT = 0, toastGone = 0;
   function toast(t) {
-    document.querySelectorAll('.sm-toast').forEach((x) => x.remove());
-    const d = document.createElement('div'); d.className = 'sm-toast'; d.setAttribute('role', 'status');
-    d.innerHTML = '<i></i><span></span>'; d.lastChild.textContent = t;
-    const c = document.getElementById('cl-composer'); const cr = c && c.offsetParent ? c.getBoundingClientRect() : null;
-    if (cr && cr.height) d.style.bottom = Math.round(innerHeight - cr.top + 16) + 'px';
-    document.body.appendChild(d); requestAnimationFrame(() => d.classList.add('on'));
-    const ms = Math.min(6000, 2200 + t.length * 35);
-    setTimeout(() => { d.classList.remove('on'); setTimeout(() => d.remove(), 200); }, ms);
+    if (!t) return;
+    clearTimeout(toastT); clearTimeout(toastGone);
+    let d = toastEl && toastEl.isConnected ? toastEl : null;
+    if (!d) {
+      d = toastEl = document.createElement('div'); d.className = 'sm-toast'; d.setAttribute('role', 'status'); d.setAttribute('aria-live', 'polite');
+      d.innerHTML = '<span></span>';
+      document.body.appendChild(d);
+    }
+    // where: centred over the main area, just below the header bar
+    const bar = document.getElementById('sm-bar');
+    const br = bar && bar.offsetParent ? bar.getBoundingClientRect() : { left: 0, width: innerWidth, bottom: 56 };
+    d.style.left = '50%';                                         // always the middle of the window
+    d.style.top = Math.round(br.bottom + 10) + 'px';
+    d.style.maxWidth = Math.round(Math.min(520, innerWidth - 48)) + 'px';
+    const span = d.firstChild;
+    if (d.classList.contains('on') && span.textContent !== t) { d.classList.remove('bump'); void d.offsetWidth; d.classList.add('bump'); }
+    span.textContent = t;
+    if (!d.classList.contains('on')) { void d.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on'))); }
+    const ms = Math.min(6000, 2000 + t.length * 35);
+    toastT = setTimeout(() => { d.classList.remove('on'); toastGone = setTimeout(() => { if (!d.classList.contains('on')) { d.remove(); if (toastEl === d) toastEl = null; } }, 260); }, ms);
   }
 
   // ------------------------------------------------------------------ pages
@@ -1645,11 +1768,14 @@
       + '<div class="grp">Reading</div>'
       + opt('Open sessions in', 'Chat reads like a conversation. Terminal shows the raw screen.', seg('openIn', [['chat', 'Chat'], ['terminal', 'Terminal']], ui.openIn))
       + opt('Text size', 'Size of chat messages.', seg('size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']], ui.size))
+      + opt('File links', 'What happens when you click a file name in the chat. Folders always open in File Explorer.', seg('fileOpen', [['editor', 'Editor'], ['preview', 'Preview'], ['app', 'Default app']], ui.fileOpen || 'editor'))
       + '<div class="grp">Look</div>'
       + opt('Font style', 'Bold is the sharp, slanted look. Clean is calmer. Or use any font you like.', seg('font', FONTS, fontOf(ui)))
       + '<div class="opt sm-myfont"' + (fontOf(ui) === 'custom' ? '' : ' hidden') + '><b>Your font</b><small>Search the fonts installed on this PC, or load a font file.</small><div class="mf-row"><div class="mf-search">'
         + '<div class="sm-find">' + ICO.find + '<input id="sm-font-name" placeholder="Search installed fonts" autocomplete="off" spellcheck="false" value="' + esc(ui.fontName || '') + '"></div><div class="mf-list" hidden></div></div><button class="sm-plug-btn ghost" id="sm-font-file"><span>Load font file\u2026</span></button></div><div class="mf-now"></div></div>'
       + opt('Session icons', 'What the mark beside each session shows: the status diamond, or the agent it runs on (Claude, Codex, Gemini\u2026).', seg('icons', [['status', 'Status'], ['agent', 'Agent']], ui.icons === 'agent' ? 'agent' : 'status'))
+      + opt('Sessions sidebar', 'The session list on the left. Compact keeps a slim strip of session icons. The left title-bar button or Ctrl+B switches Full and Compact.', seg('paneL', [['full', 'Full'], ['mini', 'Compact'], ['hidden', 'Hidden']], window.smPaneGet ? window.smPaneGet('left') : 'full'))
+      + opt('Files column', 'Files on the right in the Code view. Compact keeps a slim strip of file actions. The right title-bar button or Ctrl+Alt+B switches Full and Compact.', seg('paneR', [['full', 'Full'], ['mini', 'Compact'], ['hidden', 'Hidden']], window.smPaneGet ? window.smPaneGet('right') : 'full'))
       + opt('Names in chat', 'Show the YOU and CLAUDE labels above messages.', seg('names', [['on', 'Show'], ['off', 'Hide']], ui.names || 'off'))
       + opt('Interface size', '100% looks the same on every screen size. Ctrl + and Ctrl − also work.', seg('scale', SCALES, scalePick(ui.scale)))
       + opt('Mode', 'Dark, dark grey, a softer grey, or light. Match Windows follows your system setting. The Terminal tab stays dark.', seg('mode', [['dark', 'Dark'], ['dgrey', 'Dark grey'], ['grey', 'Grey'], ['light', 'Light'], ['system', 'Match Windows']], ['dgrey', 'grey', 'light', 'system'].includes(ui.mode) ? ui.mode : 'dark'))
@@ -1694,7 +1820,8 @@
           grp.querySelectorAll('button').forEach((y) => y.classList.toggle('on', y === x));
           const k = grp.dataset.k, v = x.dataset.v;
           if (k === 'theme' && v === 'custom') openColorPicker(x);
-          if (k === 'openIn' || k === 'size' || k === 'theme' || k === 'scale' || k === 'font' || k === 'names' || k === 'icons' || k === 'mode') { ui[k] = v; localStorage.smUi = JSON.stringify(ui); applyUi(); savedAt(grp); if (k === 'icons') renderList(true); if (k === 'font') { const mf = document.querySelector('.sm-myfont'); if (mf) mf.hidden = v !== 'custom'; myFontNow(); } return; }
+          if (k === 'paneL' || k === 'paneR') { window.smPaneSet(k === 'paneL' ? 'left' : 'right', v); savedAt(grp); return; }
+          if (k === 'openIn' || k === 'fileOpen' || k === 'size' || k === 'theme' || k === 'scale' || k === 'font' || k === 'names' || k === 'icons' || k === 'mode') { ui[k] = v; localStorage.smUi = JSON.stringify(ui); applyUi(); savedAt(grp); if (k === 'icons') renderList(true); if (k === 'font') { const mf = document.querySelector('.sm-myfont'); if (mf) mf.hidden = v !== 'custom'; myFontNow(); } return; }
           const cur = (await window.api.getSetting('global').catch(() => null)) || {};
           if (k === 'permissionMode') { cur.permissionMode = v || null; cur.dangerouslySkipPermissions = v === 'bypassPermissions'; } else cur[k] = v;
           await window.api.setSetting('global', cur); savedAt(grp);

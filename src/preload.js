@@ -97,6 +97,7 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   openPath: (target) => ipcRenderer.invoke('open-path', target),
   writeClipboard: (text) => ipcRenderer.invoke('clipboard-write-text', text),
+  rlClipboardRead: () => ipcRenderer.invoke('rl-clipboard-read'),
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),
@@ -176,6 +177,16 @@ contextBridge.exposeInMainWorld('api', {
   readProjectFile: (projectPath, relativePath) => ipcRenderer.invoke('read-project-file', projectPath, relativePath),
   manageProjectEntry: (projectPath, relativePath, action, newName) => ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, newName),
   saveFileForPanel: (filePath, content) => ipcRenderer.invoke('save-file-for-panel', filePath, content),
+  rlSessionChanges: (id) => ipcRenderer.invoke('rl-session-changes', id),
+  rlChangeOriginal: (id, p) => ipcRenderer.invoke('rl-change-original', id, p),
+  rlChangeUndo: (id, p) => ipcRenderer.invoke('rl-change-undo', id, p),
+  rlOpenInEditor: (p) => ipcRenderer.invoke('rl-open-in-editor', p),
+  rlNewEntry: (root, parentRel, name, kind) => ipcRenderer.invoke('rl-new-entry', root, parentRel, name, kind),
+  rlFindFiles: (root, q) => ipcRenderer.invoke('rl-find-files', root, q),
+  rlTrashEntry: (root, rel) => ipcRenderer.invoke('rl-trash-entry', root, rel),
+  rlGrep: (root, q, opts) => ipcRenderer.invoke('rl-grep', root, q, opts),
+  rlPathKind: (p) => ipcRenderer.invoke('rl-path-kind', p),
+  rlGitStatus: (root) => ipcRenderer.invoke('rl-git-status', root),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: (filePath) => ipcRenderer.invoke('unwatch-file', filePath),
   onFileChanged: (callback) => {

@@ -1,6 +1,6 @@
 {
   "name": "relay-session-manager",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "A clean desktop app for running and reading many Claude Code sessions, as chats or terminals.",
   "author": {
@@ -103,7 +103,7 @@
           ]
         }
       ],
-      "artifactName": "Relay-Session-Manager-${version}-${arch}.${ext}",
+      "artifactName": "Relay-Mac-${arch}-${version}.${ext}",
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "hardenedRuntime": true,
@@ -116,21 +116,24 @@
         {
           "target": "nsis",
           "arch": [
-            "x64",
-            "arm64"
+            "x64"
           ]
         }
       ],
-      "artifactName": "Relay-Session-Manager-Setup-${version}-${arch}.${ext}"
+      "artifactName": "Relay-Windows-Setup-${version}.${ext}"
     },
     "linux": {
       "target": [
-        "AppImage",
-        "deb",
-        "pacman"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "build/icons",
-      "category": "Development"
+      "category": "Development",
+      "artifactName": "Relay-Linux-${version}.${ext}"
     },
     "pacman": {
       "packageName": "relay-session-manager",
@@ -163,11 +166,15 @@
           "type": "link",
           "path": "/Applications"
         }
-      ]
+      ],
+      "writeUpdateInfo": false
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "oneClick": true,
+      "perMachine": false,
+      "differentialPackage": false,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Relay Session Manager"
     }
   },
   "productName": "Relay Session Manager",

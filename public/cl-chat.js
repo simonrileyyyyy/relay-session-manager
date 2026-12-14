@@ -56,15 +56,35 @@
   // absolute paths: C:\ or C:/ (not the "s:/" inside https://), \\server, and macOS/Linux roots
   const ABS_START = /^(?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|Volumes|Applications|private|tmp|opt|var|etc|mnt)\/)/;
   const PATH_RE = /(?:(?<![A-Za-z0-9_/.:-])[A-Za-z]:[\\/]|(?<![\w\\])\\\\|(?<![\w/.:~-])\/(?:Users|home|Volumes|Applications|private|tmp|opt|var|etc|mnt)\/)[^\s<>"'`|*?]*[^\s<>"'`|*?.,;:)\]]/g;
-  function openPath(p) {
+  // relative names (`style.css`, `src/app.js`) are resolved against the session's folder
+  function absPath(p) {
+    if (ABS_START.test(p)) return p;
+    const root = window.rlRoot ? window.rlRoot() : '';
+    if (!root) return p;
+    const sep = root.includes('\\') ? '\\' : '/';
+    return root.replace(/[\\/]+$/, '') + sep + p.replace(/^\.[\\/]/, '').split(/[\\/]/).join(sep);
+  }
+  const fileOpenPref = () => { try { return JSON.parse(localStorage.smUi || '{}').fileOpen || 'editor'; } catch { return 'editor'; } };
+  function preview(p) {
     const here = activeEntry();
     try { if (here && typeof openFileInPanel === 'function') openFileInPanel(here.id, p); } catch {} // eslint-disable-line no-undef
+  }
+  async function openPath(p0) {
+    const p = absPath(p0);
+    const tt = window.smToast || (() => {});
+    let kind = null; try { kind = (await window.api.rlPathKind(p)).kind; } catch {}
+    if (!kind) { tt('Can\'t find ' + p0); return; }
+    if (kind === 'dir') { try { window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p); } catch {} return; }
+    const how = fileOpenPref();
+    if (how === 'app') { Promise.resolve(window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p)).then((r) => { if (r && r.error) tt('Could not open: ' + r.error); }); return; }
+    if (how === 'editor' && window.rlOpenInEditor && !IMAGE.test(p)) { window.rlOpenInEditor(p); return; }
+    preview(p);
   }
   function inline(text) {
     // text is raw; returns html. Code spans are set aside first so nothing inside
     // them is touched, while bold/italic can still wrap them (**`GET /x` returns…**).
     const keep = []; const hold = (html) => '\u0000' + (keep.push(html) - 1) + '\u0000';
-    let h = esc(String(text).replace(/`([^`\n]+)`/g, (m, code) => hold(ABS_START.test(code.trim()) ? fileLink(code.trim(), true) : '<code>' + esc(code) + '</code>')));
+    let h = esc(String(text).replace(/`([^`\n]+)`/g, (m, code) => hold(ABS_START.test(code.trim()) || REL_FILE.test(code.trim()) ? fileLink(code.trim(), true) : '<code>' + esc(code) + '</code>')));
     // links become placeholders too, so the file-path pass can't touch them
     h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, t, u) => hold('<a href="' + u + '" target="_blank" rel="noopener">' + t + '</a>'));
     h = h.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
@@ -73,6 +93,7 @@
     h = h.replace(PATH_RE, (m) => fileLink(m.replace(/&amp;/g, '&'), false));
     return h.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
   }
+  const REL_FILE = /^(?:\.{1,2}[\\/])?(?:[\w@.\-]+[\\/])*[\w@\-][\w@.\-]*\.(?:js|mjs|cjs|jsx|ts|tsx|json|md|mdx|css|scss|sass|less|html?|py|lua|rs|go|java|kt|swift|c|h|cc|cpp|hpp|cs|rb|php|sh|ps1|bat|cmd|ya?ml|toml|xml|txt|sql|vue|svelte|dart|env|ini|cfg|conf|gradle|lock|csv|log|png|jpe?g|gif|svg|webp|mp4|webm|mov|pdf)$/i;
   function fileLink(p, code) {
     const name = p.split(/[\\/]/).pop();
     return '<a class="cc-path' + (code ? ' code' : '') + '" data-path="' + esc(p) + '" title="' + esc(p) + '">' + esc(name || p) + '</a>';
@@ -425,7 +446,7 @@
   const BOX = /[─-╿]/g;
   let lastCheck = null;
   function readPrompt(entry) {
-    const lines = screenLines(entry, 40).map((l) => l.replace(BOX, ' ').replace(/\s+$/, ''));
+    const lines = screenLines(entry, 70).map((l) => l.replace(BOX, ' ').replace(/\s+$/, ''));
     let selected = -1;
     const opts = [];
     for (let i = lines.length - 1; i >= 0; i--) {
@@ -435,7 +456,7 @@
         if (m[1]) selected = i;
       } else if (opts.length && lines[i].trim() && !/^\s{3,}\S/.test(lines[i])) break;
     }
-    if (opts.length < 2 || selected < 0 || opts[0].n !== 1) return readChecklist(lines);
+    if (opts.length < 2 || selected < 0 || opts[0].n !== 1) return readChecklist(lines) || readMenu(lines);
     for (let k = 1; k < opts.length; k++) if (opts[k].n !== opts[k - 1].n + 1) return null;
     const q = [];
     for (let i = opts[0].row - 1; i >= 0 && q.length < 8; i--) {
@@ -447,6 +468,34 @@
     const tail = [];
     for (let i = opts[opts.length - 1].row + 1; i < lines.length; i++) { const t = lines[i].trim(); if (t) tail.push(t); }
     return { options: opts, question: q, hint: tail.find((t) => /esc|enter|tab/i.test(t)) || '' };
+  }
+  // Arrow-key menus without numbers ("❯ No, exit / Yes, I trust this folder / enter to confirm · esc to cancel")
+  function readMenu(lines) {
+    let hintRow = -1;
+    for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 8; i--) { if (!lines[i].trim()) continue; seen++; if (/enter to (confirm|select)|to navigate/i.test(lines[i])) { hintRow = i; break; } }
+    if (hintRow < 0) return null;
+    const rows = [];
+    for (let i = hintRow - 1; i >= 0; i--) {
+      const t = lines[i];
+      if (!t.trim()) { if (rows.length) break; continue; }
+      const m = t.match(/^(\s*)(❯|›|>)?\s*(\S.*)$/);
+      if (rows.length && !m[2] && rows[0].indent != null && Math.abs(m[1].length - rows[0].indent) > 3) break;
+      rows.unshift({ text: m[3].trim(), cur: !!m[2], row: i, indent: m[1].length + (m[2] ? 2 : 0) });
+      if (rows.length > 9) return null;
+    }
+    // the options are the run of rows the cursor sits in; text above them is the question
+    const cur = rows.findIndex((r) => r.cur); if (cur < 0) return null;
+    let a = cur; while (a > 0 && Math.abs(rows[a - 1].indent - rows[cur].indent) <= 1) a--;
+    const opts = rows.slice(a); if (opts.length < 2) return null;
+    const q = [];
+    for (let i = opts[0].row - 1; i >= 0 && q.length < 8; i--) { const t = lines[i].trim(); if (!t) continue; if (/^[─━-]{6,}$/.test(t)) break; if (/^security guide$/i.test(t)) continue; if (q.includes(t)) break; q.unshift(t); }
+    // Claude Code's folder trust question, in plain words
+    if (q.some((t) => /trust/i.test(t)) && opts.some((o) => /trust/i.test(o.text))) {
+      const path = q.find((t) => /^([a-z]:\\|\/|~)/i.test(t));
+      q.length = 0; q.push('Do you trust this folder?'); q.push((path ? path + ' · ' : '') + 'Claude Code will be able to read, edit and run files in it.');
+    }
+    const hint = lines[hintRow].trim();
+    return { kind: 'check', items: [], actions: opts.map((o, k) => ({ text: o.text, idx: k, cur: o.cur })), cursor: cur - a, question: q, hint, esc: (hint.match(/esc to ([a-z ]+)/i) || [])[1] || 'cancel' };
   }
   // Checkbox prompts ("[✓] meshy / [ ] cascadeur / ❯ Enable selected · space to select · esc to reject all")
   function readChecklist(lines) {
@@ -473,7 +522,7 @@
   function readStatus(entry) {
     const lines = screenLines(entry, 14);
     for (let i = lines.length - 1; i >= 0; i--) {
-      if (/esc to interrupt|esc to cancel/i.test(lines[i])) {
+      if (/esc to interrupt|esc to cancel/i.test(lines[i]) && !/enter to (confirm|select)|to navigate|space to/i.test(lines[i])) {
         return lines[i].replace(BOX, ' ').replace(/^[\s·✻✶✳✢*•◦⏺●]+/, '').replace(/\s+/g, ' ').trim();
       }
     }
@@ -520,9 +569,16 @@
       const here = activeEntry();
       if (b.dataset.v === 'terminal' && here) here.entry.terminal.focus();
     });
+    root.addEventListener('keydown', (e) => {
+      const f = e.target.closest && e.target.closest('input[data-free]');
+      if (!f) return;
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); sendFree(f); }
+      else if (e.key === 'Escape') { e.preventDefault(); f.blur(); }
+    });
     root.addEventListener('click', (e) => {
       const sum = e.target.closest('.cc-sum');
-      if (sum) { sum.parentNode.classList.toggle('open'); return; }
+      if (sum) { toggleSteps(sum.parentNode); return; }
       const nv = e.target.closest('[data-nav]');
       if (nv && shownFor && lastCheck) {
         const d = +nv.dataset.nav - lastCheck.cursor;
@@ -707,20 +763,39 @@
       { transform: 'none', opacity: op },
     ], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
   }
+  // the instant copy of a sent message looks like the saved one: pictures above, other files named in the text
+  function sentBody(d) {
+    const paths = Array.isArray(d.paths) ? d.paths : [];
+    const pics = paths.filter((p) => IMAGE.test(p)), other = paths.filter((p) => !IMAGE.test(p));
+    let h = '';
+    if (pics.length) h += '<div class="cc-pics">' + pics.map((p) => '<img src="' + esc(fileUrl(p)) + '" data-zoom="1" alt="">').join('') + '</div>';
+    const text = [d.text || '', ...other].filter(Boolean).join(' ');
+    if (text) h += '<div class="cc-msg">' + esc(text) + '</div>';
+    else if (!pics.length && d.files) h += '<div class="cc-msg"><span class="cc-q-files">' + d.files + (d.files === 1 ? ' file' : ' files') + '</span></div>';
+    return h;
+  }
+  // the message couldn't be delivered (Claude quit): take its instant copy away
+  window.addEventListener('cl-unsent', (e) => {
+    const st = store.get((e.detail || {}).id); if (!st || !st.sent) return;
+    st.sent.remove(); st.sent = null;
+    const b = root && root.querySelector('.cc-busy'); if (b) b.style.display = 'none';
+  });
   window.addEventListener('cl-sent', (e) => {
     const d = e.detail || {}; const here = viewEntry();
-    if (!here || here.id !== d.id) return;
-    if (!readStatus(here.entry)) {
+    const g = globals();
+    if (!d.id || !g || g.grid || g.active !== d.id) return;                 // only the session on screen
+    if (!here || here.id !== d.id || !readStatus(here.entry)) {          // Claude is free, or the session is still starting
       // Claude is free: show the message the moment you press Enter; the saved copy replaces it a moment later
-      if (!d.text || /^\//.test(d.text.trim())) return;
+      if ((!d.text && !(d.paths && d.paths.length)) || /^\//.test((d.text || '').trim())) return;
       const st = stateFor(d.id);
       if (st.sent) st.sent.remove();
       const t = startTurn({ view: document.createElement('div') }, 'you');   // same header row as the saved message, so the swap doesn't jump
       t.classList.add('cc-sent');
-      t.insertAdjacentHTML('beforeend', '<div class="cc-msg">' + esc(d.text) + (d.files ? '<span class="cc-q-files">' + d.files + (d.files === 1 ? ' file' : ' files') + '</span>' : '') + '</div>');
-      st.view.appendChild(t); st.sent = t;
-      flyFromBox(t.querySelector('.cc-msg'));
-      setTimeout(() => { if (st.sent === t) { t.remove(); st.sent = null; } }, 20000);
+      t.insertAdjacentHTML('beforeend', sentBody(d));
+      st.view.appendChild(t); st.sent = t; st.sentAt = Date.now();
+      flyFromBox(t.querySelector('.cc-msg') || t.querySelector('.cc-pics'));
+      showThinking(here ? 'Thinking…' : 'Starting…');
+      setTimeout(() => { if (st.sent === t) { t.remove(); st.sent = null; } }, 120000);
       toBottom();
       return;
     }
@@ -748,10 +823,10 @@
     }
     const item = el('div', 'cc-q-item');
     item.dataset.text = norm(d.text);
-    item.innerHTML = '<div class="cc-msg">' + (d.text ? esc(d.text) : '') + (d.files ? '<span class="cc-q-files">' + d.files + (d.files === 1 ? ' file' : ' files') + '</span>' : '') + '</div>';
+    item.innerHTML = sentBody(d);
     st.pq.querySelector('.cc-q-list').appendChild(item);
     st.view.appendChild(st.pq);
-    item.style.animation = 'none'; flyFromBox(item.querySelector('.cc-msg'));
+    item.style.animation = 'none'; flyFromBox(item.querySelector('.cc-msg') || item.querySelector('.cc-pics'));
     requestAnimationFrame(toBottom);
   });
   // only what is on screen now (old menus further up in the scrollback must not count)
@@ -882,6 +957,61 @@
     runs.forEach((step) => { const grp = step.closest('.cc-act'); if (grp && grp === live) return; step.classList.remove('running'); if (grp) touched.add(grp); });
     touched.forEach(updateGroup);
   }
+  // Claude Code's "type your own answer" choice: shown as a text box in the card
+  const FREE_OPT = /^(type something|other|type your own|something else)\b/i;
+  async function sendFree(input) {
+    const id = shownFor; if (!id) return;
+    const text = input.value.replace(/\r?\n/g, ' ').trim(); if (!text) { input.focus(); return; }
+    const here = viewEntry(); const prompt = here && readPrompt(here.entry);
+    if (!prompt || !prompt.options) return;
+    const at = prompt.options.findIndex((o) => o.sel), to = prompt.options.findIndex((o) => String(o.n) === input.dataset.free);
+    if (to < 0) return;
+    input.disabled = true;
+    const d = to - Math.max(0, at);
+    if (d) { send(id, (d > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(d))); await wait(150); }   // move Claude Code's selection onto the free-text choice
+    send(id, text); await wait(200);
+    send(id, '\r');
+    setTimeout(poll, 150);
+  }
+  // open/close a "Ran 1 command" group with a smooth height + fade
+  function toggleSteps(group) {
+    const box = group.querySelector('.cc-steps');
+    const opening = group._open === undefined ? !group.classList.contains('open') : !group._open;
+    group._open = opening;
+    if (!box || matchMedia('(prefers-reduced-motion: reduce)').matches) { group.classList.toggle('open', opening); return; }
+    if (box._anim) { box._anim.cancel(); box._anim = null; }
+    const from = box.getBoundingClientRect().height;   // 0 when closed, or mid-animation height
+    group.classList.add('open');
+    const full = box.getBoundingClientRect().height;
+    const ease = 'cubic-bezier(.2,.8,.2,1)';
+    box.style.overflow = 'hidden';
+    const anim = opening
+      ? box.animate([{ height: from + 'px', marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0, transform: 'translateY(-4px)' }, { height: full + 'px', marginTop: '4px', marginBottom: '4px', paddingTop: '2px', paddingBottom: '2px', opacity: 1, transform: 'none' }], { duration: 240, easing: ease })
+      : box.animate([{ height: (from || full) + 'px', opacity: 1 }, { height: '0px', marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }], { duration: 180, easing: ease });
+    box._anim = anim;
+    anim.onfinish = () => { box._anim = null; box.style.overflow = ''; if (!opening) group.classList.remove('open'); };
+  }
+
+  // Claude Code's status/footer line, reduced to what matters in the chat:
+  // no keyboard hints, no permission mode (the mode button shows it), no "← 1 agent".
+  function cleanStatus(raw) {
+    const parts = String(raw).replace(/\(?\s*esc to (interrupt|cancel)\s*\)?/ig, '').replace(/[()]/g, ' ').split(/\s+·\s+/)
+      .filter((x) => !/^\s*[⧉◫□]/.test(x))                        // a background agent's name: shown on its own quiet line
+      .map((x) => x.replace(/[▸▶►⏵❯›»]+/g, '').replace(/\(?(shift\+tab|ctrl\+\w+|tab) to [^)·]*\)?/ig, '').replace(/[←→↑↓]\s*\d*\s*agents?/ig, '').replace(/^[\s·✻✶✳✢*•◦⏺●⧉◫□■]+/, '').trim())
+      .filter((x) => x && !/permissions? (on|off)|accept edits|plan mode|auto mode|bypass|^\d+\s+agents?$/i.test(x) && !/^[^\w…]+$/.test(x));
+    const verb = parts.find((x) => /…|\.\.\.|\b\d+s\b|tokens/i.test(x));
+    let w = verb || parts[0] || 'Working…';
+    w = w.replace(/\s+/g, ' ').replace(/[·\s]+$/, '').trim();
+    return w.length > 70 ? w.slice(0, 68) + '…' : w;
+  }
+  // the working line under the chat, shown the moment you send (before Claude's own status appears)
+  function showThinking(words) {
+    const busy = root && root.querySelector('.cc-busy'); if (!busy) return;
+    busy.style.display = '';
+    const sp = busy.querySelector('span');
+    if (!sp) busy.innerHTML = '<i></i><span>' + esc(words) + '</span><em>Esc to stop</em>';
+    else if (sp.textContent !== words) sp.textContent = words;
+  }
   function renderLive(entry, id) {
     if (rewinding) { const b = root.querySelector('.cc-busy'); if (b) b.style.display = 'none'; return; }
     const ask = root.querySelector('.cc-ask'), busy = root.querySelector('.cc-busy');
@@ -898,19 +1028,23 @@
           lastCheck = prompt;
           ask.innerHTML = '<div class="cc-ask-strip"><i></i>Needs you</div><div class="cc-ask-body"><div class="cc-ask-q">' + esc(title) + '</div>'
             + (rest.length ? '<p class="cc-ask-sub">' + esc(rest.join(' ')) + '</p>' : '')
-            + '<div class="cc-checks">' + prompt.items.map((o) => '<button class="cc-check' + (o.on ? ' on' : '') + '" data-nav="' + o.idx + '" data-press=" "><i></i><span>' + esc(o.text) + '</span></button>').join('') + '</div>'
+            + (prompt.items.length ? '<div class="cc-checks">' + prompt.items.map((o) => '<button class="cc-check' + (o.on ? ' on' : '') + '" data-nav="' + o.idx + '" data-press=" "><i></i><span>' + esc(o.text) + '</span></button>').join('') + '</div>' : '')
             + '<div class="cc-ask-a">' + prompt.actions.map((o, i) => '<button class="cc-btn' + (i === 0 ? ' go' : '') + '" data-nav="' + o.idx + '" data-press="\r"><span>' + esc(o.text) + '</span></button>').join('')
             + '<button class="cc-btn no" data-key="\x1b"><span>' + esc(prompt.esc.replace(/^./, (c) => c.toUpperCase())) + '</span><kbd>Esc</kbd></button></div></div>';
         } else ask.innerHTML = '<div class="cc-ask-strip"><i></i>Needs you</div><div class="cc-ask-body"><div class="cc-ask-q">' + esc(title) + '</div>'
           + (rest.length ? (rest.length > 2 || rest.some((l) => /^\s{2,}|[{}();=<>]/.test(l)) ? '<pre class="cc-ask-detail">' + esc(rest.join('\n')) + '</pre>' : '<p class="cc-ask-sub">' + esc(rest.join(' ')) + '</p>') : '')
-          + '<div class="cc-ask-a">' + prompt.options.map((o, i) => '<button class="cc-btn' + (i === 0 ? ' go' : '') + (o.sel ? ' sel' : '') + '" data-key="' + o.n + '"><span>' + esc(o.text) + '</span><kbd>' + o.n + '</kbd></button>').join('')
+          + '<div class="cc-ask-a">' + prompt.options.map((o, i) => FREE_OPT.test(o.text)
+            ? '<label class="cc-free"><input type="text" data-free="' + o.n + '" placeholder="Type your own answer…" spellcheck="true"><kbd>Enter</kbd></label>'
+            : '<button class="cc-btn' + (i === 0 ? ' go' : '') + (o.sel ? ' sel' : '') + '" data-key="' + o.n + '"><span>' + esc(o.text) + '</span><kbd>' + o.n + '</kbd></button>').join('')
           + (prompt.options.some((o) => /never mind|cancel/i.test(o.text)) ? '' : '<button class="cc-btn no" data-key="\x1b"><span>Cancel</span><kbd>Esc</kbd></button>') + '</div></div>';
       }
     }
-    const status = prompt ? null : readStatus(entry);
+    let status = prompt ? null : readStatus(entry);
+    const stw = store.get(id);
+    if (!status && !prompt && stw && stw.sent && Date.now() - (stw.sentAt || 0) < 120000) status = 'Thinking…';   // sent, Claude hasn't picked it up yet
     busy.style.display = status ? '' : 'none';
     if (status) { // update the words only, so the working marker keeps animating instead of restarting
-      const words = status.replace(/\(?\s*esc to interrupt\s*\)?/i, '').replace(/[·\s(]+$/, '');
+      const words = cleanStatus(status);
       const sp = busy.querySelector('span');
       if (!sp) busy.innerHTML = '<i></i><span>' + esc(words) + '</span><em>Esc to stop</em>';
       else if (sp.textContent !== words) sp.textContent = words;
@@ -919,10 +1053,11 @@
     const bgEl = root.querySelector('.cc-bg');
     if (bgEl) {
       let bg = '';
-      if (!prompt && !status) for (const l of screenLines(entry, 14)) { const m = l.match(/\b(\d+)\s+((?:background\s+)?(?:shells?|tasks?|agents?|commands?))\s+(?:still\s+)?running\b/i); if (m) { bg = m[1] + ' ' + m[2].toLowerCase() + ' still running'; break; } }
+      if (!prompt) for (const l of screenLines(entry, 14)) { const ag = l.match(/[⧉◫□]\s*([^·←]+?)\s*(?:·|←)[^\n]*?(\d+)\s+agents?/i); if (ag) { bg = ag[2] + ' agent' + (+ag[2] === 1 ? '' : 's') + ' running · ' + ag[1].replace(/[….]+$/, '').trim(); break; } }
+      if (!bg && !prompt && !status) for (const l of screenLines(entry, 14)) { const m = l.match(/\b(\d+)\s+((?:background\s+)?(?:shells?|tasks?|agents?|commands?))\s+(?:still\s+)?running\b/i); if (m) { bg = m[1] + ' ' + m[2].toLowerCase() + ' still running'; break; } }
       if (bgEl.dataset.t !== bg) {
         bgEl.dataset.t = bg; bgEl.style.display = bg ? '' : 'none';
-        bgEl.innerHTML = bg ? '<i></i><span>' + esc(bg) + '</span><button type="button" class="cc-bg-see">See in Terminal</button>' : '';
+        bgEl.innerHTML = bg ? '<i></i><span title="' + esc(bg) + '">' + esc(bg) + '</span><button type="button" class="cc-bg-see">See in Terminal</button>' : '';
         const b = bgEl.querySelector('.cc-bg-see'); if (b) b.addEventListener('click', () => { const t = tabs && tabs.querySelector('[data-v="terminal"]'); if (t) t.click(); });
       }
     }
@@ -1080,12 +1215,25 @@
   };
   function learnCompact(model, pre) { const k = 'rlCompactAt:' + modelName(model); const old = +localStorage.getItem(k) || 0; if (pre > old) localStorage.setItem(k, String(pre)); }
   const fmtK = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.round(n / 1000) + 'K';
+  // was the Context menu open when the mouse went down on its pill? (the menu closes on that press)
+  let ctxOpenAtDown = 0;
+  document.addEventListener('mousedown', (e) => { if (e.target.closest && e.target.closest('.cl-ctx-pill') && document.querySelector('.sm-menu.sm-menu-sm')) ctxOpenAtDown = Date.now(); }, true);
   function ctxMenu(b, id) {
     const st = stateFor(id); const at = compactAt(st.model); const used = st.ctx || 0; const pct = Math.min(100, Math.round(used / at * 100));
     window.smMenu(b, [
-      { head: fmtK(used) + ' of about ' + fmtK(at) + ' before auto-compact (' + pct + '%)' },
-      { icon: 'archive', label: 'Compact now', hint: 'summarise older turns', run: () => sendCmd(id, '/compact', 'Compacting…') },
+      { head: fmtK(used) + ' of ' + fmtK(at) + ' used' },
+      { icon: 'archive', label: 'Compact now', title: 'Summarise older turns to free up space. Claude does this by itself at ' + fmtK(at) + '.', run: () => sendCmd(id, '/compact', 'Compacting…') },
     ]);
+    // as wide as the Context pill + send button, lined up with them
+    const m = document.querySelector('.sm-menu'), sendB = b.closest('.cl-composer-box') && b.closest('.cl-composer-box').querySelector('.cl-composer-send');
+    if (m && sendB) {
+      const pr = b.getBoundingClientRect(), sr = sendB.getBoundingClientRect();
+      m.classList.add('sm-menu-sm');
+      m.style.minWidth = '0'; m.style.boxSizing = 'border-box';
+      const w = Math.max(Math.round(sr.right - pr.left), 140);
+      m.style.width = w + 'px'; m.style.left = Math.round(sr.right - w) + 'px';
+      m.style.top = Math.round(Math.min(pr.top, sr.top) - m.getBoundingClientRect().height - 6) + 'px';
+    }
   }
   async function sendCmd(id, cmd, note) {
     const toast = window.smToast || (() => {});
@@ -1104,7 +1252,7 @@
       box.insertBefore(info, box.querySelector('.cl-composer-send'));
       info.addEventListener('click', (e) => {
         const b = e.target.closest('button'); if (!b || !shownFor || !window.smMenu) return;
-        if (b.dataset.ctx) { ctxMenu(b, shownFor); return; }
+        if (b.dataset.ctx) { if (Date.now() - ctxOpenAtDown < 400) return; ctxMenu(b, shownFor); return; }   // a second click closes it
         pillMenu(b, b.dataset.act);
       });
     }
@@ -1132,13 +1280,17 @@
 
 
   // ------------------------------------------------------------------ right-click on any path
-  function pathMenu(p, x, y) {
+  async function pathMenu(p0, x, y) {
+    const p = absPath(p0);
+    let kind = 'file'; try { kind = (await window.api.rlPathKind(p)).kind || 'file'; } catch {}
     document.querySelectorAll('.cl-ctx').forEach((n) => n.remove());
     const m = el('div', 'cl-ctx');
     m.setAttribute('role', 'menu');
     m.innerHTML = '<div class="p" title="' + esc(p) + '">' + esc(p) + '</div>'
-      + '<button data-c="open">Open in preview</button><button data-c="reveal">Open file location</button>'
-      + '<button data-c="ext">Open with default app</button><hr><button data-c="copy">Copy path</button>';
+      + (kind === 'dir'
+        ? '<button data-c="ext">Open in File Explorer</button>'
+        : (window.rlOpenInEditor ? '<button data-c="edit">Open in editor</button>' : '') + '<button data-c="open">Open in preview</button><button data-c="ext">Open with default app</button><button data-c="reveal">Show in File Explorer</button>')
+      + '<hr><button data-c="copy">Copy path</button>';
     document.body.appendChild(m);
     m.style.left = Math.max(4, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px';
     m.style.top = Math.max(4, Math.min(y, innerHeight - m.offsetHeight - 8)) + 'px';
@@ -1150,7 +1302,8 @@
     m.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       try {
-        if (b.dataset.c === 'open') openPath(p);
+        if (b.dataset.c === 'open') preview(p);
+        else if (b.dataset.c === 'edit') window.rlOpenInEditor(p);
         else if (b.dataset.c === 'reveal') { if (window.api.clReveal) window.api.clReveal(p); }
         else if (b.dataset.c === 'ext') Promise.resolve(window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p)).then((r) => { const tt = window.smToast || (() => {}); if (r && r.error) tt('Could not open: ' + r.error); else if (r && r.revealed) tt('Programs and scripts aren’t run from here; showing it in its folder instead'); });
         else if (b.dataset.c === 'copy') { if (window.api.writeClipboard) window.api.writeClipboard(p); else navigator.clipboard.writeText(p); }

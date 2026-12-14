@@ -92,7 +92,9 @@ function listProjectDirectory(projectPath, relativePath = '') {
 
   return fs.readdirSync(resolved, { withFileTypes: true }).map(dirent => {
     const absolutePath = path.join(resolved, dirent.name);
-    const stat = fs.lstatSync(absolutePath);
+    // locked system files (pagefile.sys, DumpStack.log.tmp...) can't be inspected: skip them instead of failing the whole folder
+    let stat;
+    try { stat = fs.lstatSync(absolutePath); } catch { return null; }
     const entryRelativePath = path.relative(root, absolutePath);
     const type = stat.isDirectory() ? 'directory' : stat.isFile() ? 'file' : 'other';
     let viewable = false;
@@ -107,7 +109,7 @@ function listProjectDirectory(projectPath, relativePath = '') {
       viewable,
       previewType: viewable ? previewType(absolutePath) : null,
     };
-  }).sort((a, b) => {
+  }).filter(Boolean).sort((a, b) => {
     if (a.type === 'directory' && b.type !== 'directory') return -1;
     if (a.type !== 'directory' && b.type === 'directory') return 1;
     return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });

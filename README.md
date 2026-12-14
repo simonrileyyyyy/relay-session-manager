@@ -57,8 +57,14 @@ Claude-only features (model/effort/mode switches, Rewind, Remote Control) are hi
 
 Download the installer for your system from the Releases page:
 
-- **Windows:** `Relay-Session-Manager-Setup-<version>-x64.exe`
-- **macOS:** `Relay-Session-Manager-<version>-arm64.dmg` (Apple Silicon) or `-x64.dmg` (Intel)
+| Your computer | File |
+|---|---|
+| Windows | `Relay-Windows-Setup-<version>.exe` |
+| Mac with Apple chip (M1–M4) | `Relay-Mac-arm64-<version>.dmg` |
+| Mac with Intel chip | `Relay-Mac-x64-<version>.dmg` |
+| Linux | `Relay-Linux-<version>.AppImage` |
+
+Relay updates itself after that.
 
 The builds are not code-signed yet. On Windows, SmartScreen may warn on first launch ("More info" → "Run anyway"). On macOS, the first launch is blocked: open **System Settings → Privacy & Security** and click **Open Anyway**.
 

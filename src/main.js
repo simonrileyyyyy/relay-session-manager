@@ -850,6 +850,260 @@ ipcMain.handle('cl-trash-sessions', async (_event, ids) => {
   return { trashed: Math.max(trashed, want.size) };
 });
 
+// ---- Files panel: what Claude changed in a session ----
+// Claude Code backs a file up before its first edit in a session (that's how rewind restores code).
+// The transcript's file-history-snapshot records say which backup holds each file's original;
+// a null backup means the file didn't exist yet. Edits made through other tools (a script, a shell
+// command) aren't backed up; files Claude edited with Edit/Write are listed even without a backup.
+const rlChangeCache = new Map();   // sessionId -> { key, files }
+function rlSessionInfo(sessionId) {
+  const row = getCachedSession(sessionId);
+  if (!row) return null;
+  let tp = null; if (!row.runtime || row.runtime === 'claude') { try { tp = getHarness('claude').transcriptPath(row); } catch {} }
+  return { row, tp, cwd: row.projectPath || '', hist: require('path').join(require('os').homedir(), '.claude', 'file-history', sessionId) };
+}
+function rlLineDelta(a, b) {
+  const count = (t) => { const m = new Map(); for (const l of t.split('\n')) m.set(l, (m.get(l) || 0) + 1); return m; };
+  const A = count(a), B = count(b); let added = 0, removed = 0;
+  for (const [l, n] of B) { const d = n - (A.get(l) || 0); if (d > 0) added += d; }
+  for (const [l, n] of A) { const d = n - (B.get(l) || 0); if (d > 0) removed += d; }
+  return { added, removed };
+}
+function rlReadSmall(p) { try { const st = fs.statSync(p); if (!st.isFile() || st.size > 3 * 1024 * 1024) return null; return fs.readFileSync(p, 'utf8'); } catch { return null; } }
+function rlChanges(sessionId) {
+  const pathx = require('path');
+  const info = rlSessionInfo(sessionId); if (!info) return { files: [] };
+  if (!info.tp) return { files: [], cwd: info.cwd };
+  let st; try { st = fs.statSync(info.tp); } catch { return { files: [], cwd: info.cwd }; }
+  const key = st.size + ':' + st.mtimeMs;
+  const hit = rlChangeCache.get(sessionId);
+  let map, last = null, edits = 0;
+  if (hit && hit.key === key) { map = hit.map; last = hit.last; }
+  else {
+    map = new Map();   // abs path -> { backup: name | null | undefined }
+    const firstUse = new Map(), created = new Set();   // first Edit/Write call per file; files Claude created
+    const abs = (p) => pathx.isAbsolute(p) && !/^[\\/](?![\\/])/.test(p) ? pathx.normalize(p) : pathx.resolve(info.cwd || process.cwd(), p);
+    const text = fs.readFileSync(info.tp, 'utf8');
+    for (const line of text.split('\n')) {
+      if (line.includes('"file-history-snapshot"')) {
+        try {
+          const o = JSON.parse(line); const tb = o && o.snapshot && o.snapshot.trackedFileBackups;
+          if (tb) for (const [p, b] of Object.entries(tb)) { const k = abs(p); if (!map.has(k) || map.get(k).backup === undefined) map.set(k, { backup: b ? (b.backupFileName === undefined ? null : b.backupFileName) : null, version: b && b.version }); else { const cur = map.get(k); if (b && b.version && cur.version && b.version < cur.version) map.set(k, { backup: b.backupFileName, version: b.version }); } }
+        } catch {}
+      } else if (line.includes('"tool_use"') && /"name":"(Edit|Write|MultiEdit|NotebookEdit)"/.test(line)) {
+        try {
+          const o = JSON.parse(line); const c = o && o.message && o.message.content;
+          if (Array.isArray(c)) for (const b of c) if (b && b.type === 'tool_use' && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name)) { edits++; { const ip = b.input || {}; const f0 = ip.file_path || ip.notebook_path; const ns = typeof ip.new_string === 'string' ? ip.new_string : (Array.isArray(ip.edits) && ip.edits.length && typeof ip.edits[ip.edits.length - 1].new_string === 'string' ? ip.edits[ip.edits.length - 1].new_string : (typeof ip.content === 'string' ? ip.content : '')); if (f0) last = { path: abs(f0), n: edits, snip: (ns.split('\n').find((x) => x.trim().length > 2) || '').slice(0, 200) }; } const fp = b.input && (b.input.file_path || b.input.notebook_path); if (fp) { const k = abs(fp); if (!map.has(k)) { map.set(k, { backup: undefined }); firstUse.set(b.id, k); } } }
+        } catch {}
+      } else if (firstUse.size && line.includes('"tool_result"') && line.includes('File created successfully')) {
+        try {
+          const o = JSON.parse(line); const c = o && o.message && o.message.content;
+          if (Array.isArray(c)) for (const b of c) if (b && b.type === 'tool_result' && firstUse.has(b.tool_use_id)) { const txt = typeof b.content === 'string' ? b.content : JSON.stringify(b.content || ''); if (/File created successfully/.test(txt)) created.add(firstUse.get(b.tool_use_id)); }
+        } catch {}
+      }
+    }
+    // Snapshot records are written a turn late; Claude Code names each backup after a hash of
+    // the file's path, so look the backup up directly for files the records don't cover yet.
+    let names = []; try { names = fs.readdirSync(info.hist); } catch {}
+    for (const [k, m] of map) {
+      if (m.backup !== undefined) continue;
+      const h = require('crypto').createHash('sha256').update(k).digest('hex').slice(0, 16) + '@v';
+      const vs = names.filter((n) => n.startsWith(h)).map((n) => +n.slice(h.length)).filter((v) => v > 0).sort((x, y) => x - y);
+      if (vs.length) m.backup = h + vs[0];
+      else if (created.has(k)) m.backup = null;
+    }
+    rlChangeCache.set(sessionId, { key, map, last });
+  }
+  const files = [];
+  for (const [p, m] of map) {
+    const exists = fs.existsSync(p);
+    if (m.backup === null && !exists) continue;   // created and then removed: nothing changed
+    const now = exists ? rlReadSmall(p) : '';
+    const orig = m.backup ? rlReadSmall(pathx.join(info.hist, m.backup)) : (m.backup === null ? '' : null);
+    const kind = m.backup === null ? 'new' : !exists ? 'deleted' : 'edited';
+    const d = orig != null && now != null ? rlLineDelta(orig, now) : null;
+    if (d && kind === 'edited' && !d.added && !d.removed) continue;   // changed and changed back
+    let rel = p; if (info.cwd) { const r = pathx.relative(info.cwd, p); if (r && !r.startsWith('..') && !pathx.isAbsolute(r)) rel = r; }
+    files.push({ path: p, rel, kind, canUndo: orig != null, added: d ? d.added : null, removed: d ? d.removed : null });
+  }
+  files.sort((x, y) => x.rel.localeCompare(y.rel));
+  return { files, cwd: info.cwd, last };   // last: the file Claude edited most recently (n counts edits, so a repeat on the same file is new too)
+}
+ipcMain.handle('rl-session-changes', (_e, sessionId) => { try { return rlChanges(String(sessionId)); } catch (e) { return { files: [], error: e.message }; } });
+ipcMain.handle('rl-change-original', (_e, sessionId, filePath) => {
+  try {
+    rlChanges(String(sessionId));
+    const hit = rlChangeCache.get(String(sessionId)); const m = hit && hit.map.get(require('path').normalize(String(filePath)));
+    const info = rlSessionInfo(String(sessionId));
+    if (!m || !info) return { error: 'not changed in this session' };
+    if (m.backup === null) return { text: '', isNew: true };
+    if (!m.backup) return { error: 'no backup' };
+    const t = rlReadSmall(require('path').join(info.hist, m.backup));
+    return t == null ? { error: 'backup missing' } : { text: t };
+  } catch (e) { return { error: e.message }; }
+});
+// open a file (or folder) in Cursor or VS Code if installed, else the default app
+ipcMain.handle('rl-open-in-editor', async (_e, filePath) => {
+  const { execFile, spawn } = require('child_process');
+  const which = (cmd) => new Promise((res) => execFile(process.platform === 'win32' ? 'where' : 'which', [cmd], { windowsHide: true }, (err, out) => res(err ? null : String(out).split(/\r?\n/)[0].trim() || null)));
+  for (const [cmd, name] of [['cursor', 'Cursor'], ['code', 'VS Code']]) {
+    const bin = await which(cmd);
+    if (bin) {
+      try { const ch = spawn(bin, ['-g', String(filePath)], { detached: true, stdio: 'ignore', shell: /\.(cmd|bat)$/i.test(bin), windowsHide: true }); ch.unref(); return { ok: true, app: name }; } catch {}
+    }
+  }
+  const { shell } = require('electron');
+  const err = await shell.openPath(String(filePath));
+  return err ? { error: err } : { ok: true, app: 'default app' };
+});
+// search text inside a project folder's files
+ipcMain.handle('rl-grep', (_e, projectPath, query, opts) => {
+  try {
+    const pathx = require('path');
+    const { resolveProjectEntry } = require('./project-files');
+    const { root } = resolveProjectEntry(projectPath);
+    const raw = String(query || ''); if (!raw.trim()) return { files: [] };
+    const cs = !!(opts && opts.caseSensitive);
+    const q = cs ? raw : raw.toLowerCase();
+    const skip = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.cache', '__pycache__', '.venv', 'venv', 'target', 'coverage']);
+    const bin = /\.(png|jpe?g|gif|webp|ico|bmp|mp4|webm|mov|mp3|wav|ogg|zip|gz|7z|rar|pdf|exe|dll|so|dylib|bin|woff2?|ttf|otf|eot|psd|ai|sqlite|db|lock)$/i;
+    const files = []; let hits = 0, scanned = 0, seen = 0, more = false;
+    const stack = [''];
+    while (stack.length && seen < 30000) {
+      const rel = stack.pop(); let ents = [];
+      try { ents = fs.readdirSync(pathx.join(root, rel), { withFileTypes: true }); } catch { continue; }
+      ents.sort((x, y) => (x.name < y.name ? 1 : -1));
+      for (const d of ents) {
+        seen++;
+        const r = rel ? rel + '/' + d.name : d.name;
+        if (d.isDirectory()) { if (!skip.has(d.name) && !d.name.startsWith('.')) stack.push(r); continue; }
+        if (!d.isFile() || bin.test(d.name)) continue;
+        if (hits >= 400 || scanned >= 4000) { more = true; break; }
+        const full = pathx.join(root, r);
+        let st; try { st = fs.statSync(full); } catch { continue; }
+        if (st.size > 1024 * 1024) continue;
+        let text; try { text = fs.readFileSync(full, 'utf8'); } catch { continue; }
+        scanned++;
+        if (text.indexOf('\0') !== -1 && text.indexOf('\0') < 8000) continue;
+        const hay = cs ? text : text.toLowerCase();
+        if (hay.indexOf(q) === -1) continue;
+        const lines = text.split(/\r?\n/), matches = [];
+        for (let i = 0; i < lines.length && matches.length < 50; i++) {
+          const L = cs ? lines[i] : lines[i].toLowerCase();
+          const c = L.indexOf(q);
+          if (c !== -1) { const from = Math.max(0, c - 40); matches.push({ line: i + 1, col: c, len: raw.length, pre: (from ? '…' : '') + lines[i].slice(from, c), hit: lines[i].slice(c, c + raw.length), post: lines[i].slice(c + raw.length, c + raw.length + 120) }); }
+        }
+        hits += matches.length;
+        files.push({ rel: r, path: full, matches });
+      }
+      if (more) break;
+    }
+    files.sort((x, y) => x.rel.localeCompare(y.rel));
+    return { files, more, hits };
+  } catch (e) { return { files: [], error: e.message }; }
+});
+// what's on the clipboard, for the terminal's own Ctrl+V
+ipcMain.handle('rl-clipboard-read', () => {
+  try { const { clipboard } = require('electron'); const text = clipboard.readText(); const img = clipboard.readImage(); return { text, hasImage: !!(img && !img.isEmpty()), hasFiles: clipboard.has('FileNameW') || clipboard.has('CF_HDROP') }; } catch (e) { return { text: '', error: e.message }; }
+});
+// file or folder?
+ipcMain.handle('rl-path-kind', (_e, p) => { try { const st = fs.statSync(String(p)); return { kind: st.isDirectory() ? 'dir' : 'file' }; } catch { return { kind: null }; } });
+// git status of the repository a folder is in
+const rlGitCache = new Map();
+ipcMain.handle('rl-git-status', async (_e, projectPath) => {
+  const key = String(projectPath || ''); const hit = rlGitCache.get(key);
+  if (hit && Date.now() - hit.at < 1500) return hit.r;
+  const { execFile } = require('child_process');
+  const pathx = require('path');
+  const run = (args) => new Promise((res) => execFile('git', ['-C', key, ...args], { timeout: 5000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out) => res(err ? null : out)));
+  let r = { repo: false };
+  try {
+    const top = await run(['rev-parse', '--show-toplevel']);
+    if (top) {
+      const topDir = top.trim();
+      const out = await run(['status', '--porcelain=v1', '-z', '-b', '--untracked-files=all']);
+      if (out != null) {
+        const parts = out.split('\0'); const files = []; let branch = '';
+        for (let i = 0; i < parts.length; i++) {
+          const e = parts[i]; if (!e) continue;
+          if (e.startsWith('## ')) { branch = e.slice(3).replace(/\.\.\..*$/, '').replace(/^No commits yet on /, '').replace(/^HEAD \(no branch\)$/, 'detached'); continue; }
+          const xy = e.slice(0, 2), rel = e.slice(3);
+          if (xy[0] === 'R' || xy[0] === 'C') i++;   // the old name follows
+          let code = 'M';
+          if (xy === '??') code = 'U'; else if (xy.includes('U') || xy === 'AA' || xy === 'DD') code = 'C';
+          else if (xy.includes('D')) code = 'D'; else if (xy[0] === 'A') code = 'A'; else if (xy[0] === 'R') code = 'R';
+          files.push({ path: pathx.join(topDir, rel), code });
+        }
+        r = { repo: true, branch, top: topDir, files };
+      }
+    }
+  } catch {}
+  rlGitCache.set(key, { at: Date.now(), r });
+  return r;
+});
+// move a file or folder to the Recycle Bin without a system dialog (Relay asks in its own menu first)
+ipcMain.handle('rl-trash-entry', async (_e, projectPath, relativePath) => {
+  try {
+    const { resolveManagedEntry } = require('./file-management');
+    const { filePath } = resolveManagedEntry(projectPath, relativePath);
+    await shell.trashItem(filePath);
+    return { ok: true, path: filePath };
+  } catch (e) { return { error: e.message }; }
+});
+// new file / folder inside a project folder (parentRel '' = the folder itself)
+ipcMain.handle('rl-new-entry', (_e, projectPath, parentRel, name, kind) => {
+  try {
+    const pathx = require('path');
+    const { resolveProjectEntry } = require('./project-files');
+    if (typeof name !== 'string' || !name.trim() || name === '.' || name === '..' || /[\\/\0:*?"<>|]/.test(name)) return { error: 'Enter a name without / \\ : * ? " < > |' };
+    const { root } = resolveProjectEntry(projectPath);
+    const { resolved: parent } = parentRel ? resolveProjectEntry(root, String(parentRel)) : { resolved: root };
+    if (!fs.statSync(parent).isDirectory()) return { error: 'Not a folder' };
+    const target = pathx.join(parent, name.trim());
+    if (fs.existsSync(target)) return { error: 'A file or folder with that name already exists' };
+    if (kind === 'folder') fs.mkdirSync(target); else fs.writeFileSync(target, '', { flag: 'wx' });
+    return { ok: true, path: target, rel: pathx.relative(root, target).split(pathx.sep).join('/') };
+  } catch (e) { return { error: e.message }; }
+});
+// find files by name in a project folder (skips dependency and build folders)
+ipcMain.handle('rl-find-files', (_e, projectPath, query) => {
+  try {
+    const pathx = require('path');
+    const { resolveProjectEntry } = require('./project-files');
+    const { root } = resolveProjectEntry(projectPath);
+    const q = String(query || '').toLowerCase().trim(); if (!q) return { files: [] };
+    const skip = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.cache', '__pycache__', '.venv', 'venv', 'target']);
+    const out = []; const stack = ['']; let seen = 0;
+    while (stack.length && out.length < 200 && seen < 20000) {
+      const rel = stack.pop(); let ents = [];
+      try { ents = fs.readdirSync(pathx.join(root, rel), { withFileTypes: true }); } catch { continue; }
+      for (const d of ents) {
+        seen++;
+        const r = rel ? rel + '/' + d.name : d.name;
+        if (d.isDirectory()) { if (!skip.has(d.name) && !d.name.startsWith('.')) stack.push(r); }
+        else if (d.isFile() && r.toLowerCase().includes(q)) { out.push(r); if (out.length >= 200) break; }
+      }
+    }
+    out.sort((x, y) => { const a = pathx.basename(x).toLowerCase().startsWith(q), b = pathx.basename(y).toLowerCase().startsWith(q); return a === b ? x.length - y.length : a ? -1 : 1; });
+    return { files: out };
+  } catch (e) { return { files: [], error: e.message }; }
+});
+ipcMain.handle('rl-change-undo', async (_e, sessionId, filePath) => {
+  try {
+    const { shell } = require('electron'); const pathx = require('path');
+    rlChanges(String(sessionId));
+    const hit = rlChangeCache.get(String(sessionId)); const p = pathx.normalize(String(filePath)); const m = hit && hit.map.get(p);
+    const info = rlSessionInfo(String(sessionId));
+    if (!m || !info) return { error: 'not changed in this session' };
+    if (m.backup === null) { if (fs.existsSync(p)) await shell.trashItem(p); return { ok: true, trashed: true }; }   // Claude created it: undo = Recycle Bin
+    if (!m.backup) return { error: 'no backup to restore from' };
+    const t = rlReadSmall(pathx.join(info.hist, m.backup)); if (t == null) return { error: 'backup missing' };
+    fs.mkdirSync(pathx.dirname(p), { recursive: true });
+    fs.writeFileSync(p, t, 'utf8');
+    return { ok: true };
+  } catch (e) { return { error: e.message }; }
+});
+
 const clTxFiles = new Map();
 function clSlim(o) { // keep only what the chat view draws; tool output and inputs are capped
   if (!o || o.isSidechain) return null;

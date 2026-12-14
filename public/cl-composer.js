@@ -149,13 +149,41 @@
 
   // ---- sending
   const sendQueue = new Map();
+  // Is Claude Code ready to take typing? Not while it's starting up, showing a question/menu, or has quit.
+  function screenState(entry) {
+    try {
+      const t = entry.terminal, b = t.buffer.active, lines = [];
+      for (let r = b.baseY; r < b.baseY + t.rows && r < b.length; r++) lines.push(b.getLine(r).translateToString(true));
+      const tail = lines.filter((x) => x.trim()).slice(-10).join('\n');
+      if (/session exited|didn't start because/i.test(tail)) return 'gone';
+      if (/enter to (confirm|select)|to navigate|space to (select|toggle)|\b1[.)]\s+(yes|no|allow)/i.test(tail)) return 'asking';
+      if (!lines.some((x) => /─{8,}/.test(x))) return 'starting';
+      return 'ready';
+    } catch { return 'ready'; }
+  }
+  function whenReady(id, max = 120000) {
+    return new Promise((done) => {
+      const t0 = Date.now(); let seen = 0;
+      const check = () => {
+        const g = globals();
+        const entry = g && g.sessions ? g.sessions.get(id) : null;
+        const st = entry ? screenState(entry) : 'starting';
+        if (st === 'gone') return done('gone');
+        if (st === 'ready') { if (++seen >= 2) return done('ready'); } else seen = 0;   // ready twice in a row: the screen has settled
+        if (Date.now() - t0 > max) return done('timeout');
+        setTimeout(check, 250);
+      };
+      check();
+    });
+  }
+
   function submit() {
     const here = activeEntry();
     if (!here) return;
     const text = box.value.replace(/\r\n?/g, '\n');
     const files = listFor(here.id).splice(0);
     if (!text.trim() && !files.length) { send(here.id, '\r'); return; }
-    try { window.dispatchEvent(new CustomEvent('cl-sent', { detail: { id: here.id, text: text.trim(), files: files.length } })); } catch {}
+    try { window.dispatchEvent(new CustomEvent('cl-sent', { detail: { id: here.id, text: text.trim(), files: files.length, paths: files.map((f) => f.path) } })); } catch {}
     box.value = '';
     drafts.delete(here.id);
     renderFiles();
@@ -171,7 +199,15 @@
     const gap = files.length ? 350 : 150;
     // one queue per session: a second quick send waits for the first to finish typing instead of interleaving
     const prev = sendQueue.get(here.id) || Promise.resolve();
-    const run = prev.then(() => new Promise((done) => { steps.forEach((step, i) => setTimeout(step, i * gap)); setTimeout(done, steps.length * gap + 60); }));
+    const id = here.id;
+    const run = prev.then(() => whenReady(id)).then((how) => {
+      if (how !== 'ready') {                     // Claude quit or never got ready: give the message back
+        if (!box.value.trim() && activeEntry() && activeEntry().id === id) { box.value = text; box.dispatchEvent(new Event('input')); }
+        try { window.dispatchEvent(new CustomEvent('cl-unsent', { detail: { id } })); } catch {}
+        return;
+      }
+      return new Promise((done) => { steps.forEach((step, i) => setTimeout(step, i * gap)); setTimeout(done, steps.length * gap + 60); });
+    });
     sendQueue.set(here.id, run);
     run.then(() => { if (sendQueue.get(here.id) === run) sendQueue.delete(here.id); });
     try { here.entry.terminal.scrollToBottom(); } catch {}

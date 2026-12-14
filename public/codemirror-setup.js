@@ -6,7 +6,7 @@ import { languages } from '@codemirror/language-data';
 import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language';
 import { highlightSelectionMatches } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
-import { MergeView, unifiedMergeView } from '@codemirror/merge';
+import { MergeView, unifiedMergeView, getOriginalDoc } from '@codemirror/merge';
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import { json } from '@codemirror/lang-json';
@@ -539,6 +539,8 @@ window.createPlanEditor = createPlanEditor;
 window.createEditableViewer = createEditableViewer;
 window.createMergeViewer = createMergeViewer;
 window.createUnifiedMergeViewer = createUnifiedMergeViewer;
+// the 'before' text of a unified diff, after any Keep clicks (Relay remembers kept changes)
+window.cmGetOriginalDoc = (view) => { try { return getOriginalDoc(view.state).toString(); } catch { return null; } };
 window.CMEditorView = EditorView;
 window.cmOpenGotoLine = openGotoLine;
 
