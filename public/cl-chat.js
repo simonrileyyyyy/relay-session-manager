@@ -306,6 +306,18 @@
     updateGroup(st.group);
     if (isPath && (part.name === 'Write' || part.name === 'Edit') && (IMAGE.test(what) || VIDEO.test(what))) turn.insertAdjacentHTML('beforeend', mediaFor(fileLink(what)));
   }
+  // Files Claude sends you (screenshots, GIFs, reports) show right in the chat: pictures and GIFs
+  // inline, videos as players, anything else as a file you can click to open.
+  function sentFiles(st, input) {
+    const turn = claudeTurn(st); st.group = null;
+    const box = el('div', 'cc-files');
+    if (input.caption) box.appendChild(el('div', 'cc-files-cap', esc(String(input.caption))));
+    const media = [], other = [];
+    for (const f of input.files.map(String)) ((IMAGE.test(f) || VIDEO.test(f)) ? media : other).push(f);
+    if (media.length) box.insertAdjacentHTML('beforeend', '<div class="cc-files-media' + (media.length > 1 ? ' two' : '') + '">' + mediaFor(media.map((f) => fileLink(f)).join(' ')) + '</div>');
+    if (other.length) box.insertAdjacentHTML('beforeend', '<div class="cc-files-list">' + other.map((f) => '<span class="cc-file">' + fileLink(f) + '</span>').join('') + '</div>');
+    turn.appendChild(box);
+  }
   function addResult(st, part) {
     const hit = st.steps.get(part.id);
     if (!hit) return;
@@ -372,6 +384,7 @@
       for (const p of rec.parts) if (p.t === 'result') { noteResult(st, p); addResult(st, p); }
       for (const t of texts) noteUserText(st, t);
       if ((texts.length || images.length) && st.pq) clearQueued(st, texts.join('\n'));
+      if ((texts.length || images.length) && st.sent) { st.sent.remove(); st.sent = null; }   // the saved message takes the instant copy's place
       if (texts.length || images.length) { const before = st.turn; userText(st, texts.join('\n'), images); if (rec.uuid && st.turn && st.turn !== before && st.lastKind === 'you' && !st.turn.querySelector('.cc-cmd')) { st.turn.dataset.uuid = rec.uuid; st.turn.dataset.text = texts.join('\n'); markRewound(st); } }
     } else if (rec.k === 'assistant') {
       for (const p of rec.parts) {
@@ -384,7 +397,8 @@
           const media = mediaFor(html);
           if (media) turn.insertAdjacentHTML('beforeend', media);
           st.group = null;
-        } else if (p.t === 'tool') { noteTool(st, p); addTool(st, p); }
+        } else if (p.t === 'tool' && /^(SendUserFile|SendUserFiles)$/.test(p.name) && p.input && Array.isArray(p.input.files)) { sentFiles(st, p.input); }
+        else if (p.t === 'tool') { noteTool(st, p); addTool(st, p); }
       }
     } else if (rec.k === 'dur') {
       if (st.turn && st.lastKind === 'claude') {
@@ -486,13 +500,16 @@
     scroll.addEventListener('touchmove', touched, { passive: true });
     scroll.addEventListener('pointerdown', touched, { passive: true });
     scroll.addEventListener('keydown', touched);
+    // scrolling up stops following new output right away
+    scroll.addEventListener('wheel', (e) => { if (e.deltaY < 0) { follow = false; root.classList.add('away'); if (glideRaf) { cancelAnimationFrame(glideRaf); glideRaf = 0; } } }, { passive: true });
     scroll.addEventListener('scroll', () => {
-      if (nearBottom()) follow = true;
-      else if (Date.now() - userScrollAt < 900) follow = false;
+      const gap = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop, recent = Date.now() - userScrollAt < 900;
+      if (gap < 4 || (!recent && gap < 120)) follow = true;          // back at the bottom: follow again
+      else if (recent) follow = false;
       root.classList.toggle('away', !follow);
     });
     try {
-      const ro = new ResizeObserver(() => { if (follow && root.style.display !== 'none') { const s = scroller(); s.scrollTop = s.scrollHeight; } });
+      const ro = new ResizeObserver(() => { if (follow && root.style.display !== 'none') glideBottom(); });
       ro.observe(root.querySelector('.cc-body')); ro.observe(root.querySelector('.cc-live'));
     } catch {}
     root.querySelector('.cc-jump').addEventListener('click', () => toBottom());
@@ -534,7 +551,24 @@
   const scroller = () => root.querySelector('.cc-scroll');
   const nearBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - s.clientHeight < 120; };
   let follow = true, userScrollAt = 0;
-  const toBottom = () => { const s = scroller(); follow = true; s.scrollTop = s.scrollHeight; root.classList.remove('away'); };
+  const toBottom = () => { const s = scroller(); follow = true; if (glideRaf) { cancelAnimationFrame(glideRaf); glideRaf = 0; } s.scrollTop = s.scrollHeight; root.classList.remove('away'); };
+  // New content while you're at the bottom: glide down to it instead of snapping (big jumps still snap).
+  let glideRaf = 0;
+  const glideBottom = () => {
+    const s = scroller(); if (!s || !follow) return;
+    const gap = s.scrollHeight - s.clientHeight - s.scrollTop;
+    if (gap <= 1) return;
+    if (gap > 900 || matchMedia('(prefers-reduced-motion: reduce)').matches) { s.scrollTop = s.scrollHeight; return; }
+    if (glideRaf) return;                                    // the running glide picks up the new target
+    const step = () => {
+      if (!follow) { glideRaf = 0; return; }
+      const g = s.scrollHeight - s.clientHeight - s.scrollTop;
+      if (g <= 0.5) { glideRaf = 0; return; }
+      s.scrollTop += Math.max(0.75, g * 0.16);
+      glideRaf = requestAnimationFrame(step);
+    };
+    glideRaf = requestAnimationFrame(step);
+  };
 
   function show(id) {
     if (!root && !build()) return;
@@ -594,10 +628,14 @@
           if (res.runtime) st.runtime = res.runtime;
           if (res.records && res.records.length) {
             if (res.truncated && !st.offset) { st.headStart = res.start || 0; moreRow(st); }
+            const mo = st.loaded && shownFor === id ? new MutationObserver(() => {}) : null;   // only for replies arriving while you watch
+            if (mo) mo.observe(st.view, { childList: true, subtree: true });
             for (const r of res.records) { try { apply(st, r); } catch (err) { console.warn('[cl-chat] record', err); } }
+            if (mo) { riseIn(mo.takeRecords()); mo.disconnect(); }
             trim(st);
           }
           if (st.pq && st.pq.parentNode === st.view && st.view.lastElementChild !== st.pq) st.view.appendChild(st.pq);
+          if (st.sent && st.sent.parentNode === st.view && st.view.lastElementChild !== st.sent) st.view.appendChild(st.sent);
           if (typeof res.offset === 'number') st.offset = res.offset;
           st.loaded = true;
           renderFresh(st);
@@ -605,7 +643,7 @@
       }
       if (shownFor === id) {
         renderLive(here.entry, id);
-        if (stick) toBottom();
+        if (stick) glideBottom();
       }
     } finally { polling = false; }
   }
@@ -621,35 +659,112 @@
   const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim();
   // ---- messages sent while Claude is busy: Claude Code holds them until its next step, so
   // they wait at the bottom of the chat (with Send now) until the transcript shows them.
+  // Waiting messages fold away smoothly instead of vanishing.
+  function dropItem(st, item) {
+    if (!item || item.classList.contains('gone')) return;
+    item.style.height = item.offsetHeight + 'px'; void item.offsetHeight;
+    item.classList.add('gone'); item.style.height = '0px';
+    setTimeout(() => { item.remove(); if (st.pq && !st.pq.querySelector('.cc-q-item:not(.gone)')) dropQueue(st); }, 240);
+  }
+  function dropQueue(st) {
+    const q = st.pq; if (!q) return; st.pq = null; clearInterval(q._watch);
+    q.classList.add('gone'); setTimeout(() => q.remove(), 240);
+  }
+  // Claude Code can hand several waiting messages over as one, so every one it contains is done.
   function clearQueued(st, text) {
     const t = norm(text);
-    const items = [...st.pq.querySelectorAll('.cc-q-item')];
-    const hit = items.find((x) => { const q = x.dataset.text; return q ? t.includes(q) || q.includes(t) : true; });
-    if (hit) hit.remove();
-    if (!st.pq.querySelector('.cc-q-item')) { st.pq.remove(); st.pq = null; }
+    const items = [...st.pq.querySelectorAll('.cc-q-item:not(.gone)')];
+    let hit = items.filter((x) => { const q = x.dataset.text; return q && t.includes(q); });
+    if (!hit.length && items.length) hit = [items[0]];
+    hit.forEach((x) => dropItem(st, x));
+  }
+  // Claude's new reply blocks and steps rise softly into place, like your own messages.
+  function riseIn(recs) {
+    if (!recs.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const added = new Set();
+    for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && n.isConnected) added.add(n);
+    let k = 0;
+    for (const n of added) {
+      let up = n.parentElement, nested = false;
+      while (up && up !== root) { if (added.has(up)) { nested = true; break; } up = up.parentElement; }
+      if (nested) continue;
+      const turn = n.closest('.cc-turn');
+      if (!turn || !turn.classList.contains('claude')) continue;
+      n.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 340, delay: Math.min(k++, 4) * 60, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' });
+    }
+  }
+  // The bubble rises out of the message box: it starts where you typed and glides up into place.
+  function flyFromBox(msg) {
+    if (!msg || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = document.querySelector('.cl-composer-box'); if (!box) return;
+    const ta = box.querySelector('textarea') || box;
+    toBottom();
+    const to = msg.getBoundingClientRect(), from = ta.getBoundingClientRect();
+    const op = +getComputedStyle(msg).opacity || 1;            // waiting bubbles end faded
+    // a copy flies from where you typed, over the message box, into the bubble's place
+    const fly = msg.cloneNode(true);
+    fly.classList.add('cc-fly');
+    Object.assign(fly.style, { position: 'fixed', left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px', margin: '0', zIndex: '9999', pointerEvents: 'none', boxSizing: 'border-box', transformOrigin: '0 0' });
+    const cs = getComputedStyle(msg);                          // it lives above everything, so it carries the bubble's look with it
+    for (const k of ['background-color', 'color', 'font', 'line-height', 'letter-spacing', 'padding', 'border-radius', 'border-right', 'border-left', 'border-top', 'border-bottom', 'text-align', 'white-space', 'word-break', 'overflow-wrap']) fly.style.setProperty(k, cs.getPropertyValue(k));
+    document.body.appendChild(fly);
+    msg.style.visibility = 'hidden';
+    const dx = from.left - to.left, dy = from.top + 2 - to.top;
+    const anim = fly.animate([
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.94)', opacity: 0.35 },
+      { transform: 'translate(' + (dx * 0.12) + 'px,' + (dy * 0.12) + 'px) scale(.995)', opacity: op, offset: 0.7 },
+      { transform: 'none', opacity: op },
+    ], { duration: 460, easing: 'cubic-bezier(.22,1,.36,1)' });
+    const done = () => { msg.style.visibility = ''; fly.remove(); };
+    anim.onfinish = done; anim.oncancel = done;
+    setTimeout(done, 900);
   }
   window.addEventListener('cl-sent', (e) => {
     const d = e.detail || {}; const here = viewEntry();
-    if (!here || here.id !== d.id || !readStatus(here.entry)) return;   // only while Claude is working
+    if (!here || here.id !== d.id) return;
+    if (!readStatus(here.entry)) {
+      // Claude is free: show the message the moment you press Enter; the saved copy replaces it a moment later
+      if (!d.text || /^\//.test(d.text.trim())) return;
+      const st = stateFor(d.id);
+      if (st.sent) st.sent.remove();
+      const t = startTurn({ view: document.createElement('div') }, 'you');   // same header row as the saved message, so the swap doesn't jump
+      t.classList.add('cc-sent');
+      t.insertAdjacentHTML('beforeend', '<div class="cc-msg">' + esc(d.text) + (d.files ? '<span class="cc-q-files">' + d.files + (d.files === 1 ? ' file' : ' files') + '</span>' : '') + '</div>');
+      st.view.appendChild(t); st.sent = t;
+      flyFromBox(t.querySelector('.cc-msg'));
+      setTimeout(() => { if (st.sent === t) { t.remove(); st.sent = null; } }, 20000);
+      toBottom();
+      return;
+    }
     const st = stateFor(d.id);
     if (!st.pq) {
       st.pq = el('div', 'cc-turn you cc-queued');
-      st.pq.innerHTML = '<div class="cc-q-head"><span>Waiting: Claude will read this after its current step</span><button type="button" class="cc-q-now" title="Stop Claude’s current step and send this now">Send now</button></div>';
-      st.pq.querySelector('.cc-q-now').addEventListener('click', async (ev) => {
-        const b = ev.currentTarget; if (b.disabled) return; b.disabled = true; b.textContent = 'Sending…';
-        const h = viewEntry(); if (!h || h.id !== d.id) { b.disabled = false; b.textContent = 'Send now'; return; }
+      st.pq.innerHTML = '<div class="cc-q-list"></div><div class="cc-q-foot"><button type="button" class="cc-q-now" title="Stop Claude’s current step and send this now">Send now</button></div>';
+      const pq = st.pq;
+      pq.querySelector('.cc-q-now').addEventListener('click', async (ev) => {
+        const b = ev.currentTarget; if (b.disabled) return; b.disabled = true; pq.classList.add('sending'); b.textContent = 'Sending…';
+        const h = viewEntry(); if (!h || h.id !== d.id) { b.disabled = false; pq.classList.remove('sending'); return; }
         window.api.sendInput(d.id, '\x1b');                                // interrupt: Claude Code puts the waiting text back in its input
         for (let k = 0; k < 30 && readStatus(h.entry); k++) await wait(100);
         await wait(250);
         window.api.sendInput(d.id, '\r');                                  // and send it
-        setTimeout(() => { if (b.isConnected) { b.disabled = false; b.textContent = 'Send now'; } }, 4000);
+        setTimeout(() => { if (b.isConnected) { b.disabled = false; pq.classList.remove('sending'); b.textContent = 'Send now'; } }, 4000);
       });
+      // safety net: once Claude has been idle a few seconds, nothing is still waiting
+      let idle = 0;
+      pq._watch = setInterval(() => {
+        const h = viewEntry(); if (!h || h.id !== d.id) return;
+        idle = readStatus(h.entry) ? 0 : idle + 1;
+        if (idle >= 4 && st.pq === pq) dropQueue(st);
+      }, 1000);
     }
     const item = el('div', 'cc-q-item');
     item.dataset.text = norm(d.text);
     item.innerHTML = '<div class="cc-msg">' + (d.text ? esc(d.text) : '') + (d.files ? '<span class="cc-q-files">' + d.files + (d.files === 1 ? ' file' : ' files') + '</span>' : '') + '</div>';
-    st.pq.appendChild(item);
+    st.pq.querySelector('.cc-q-list').appendChild(item);
     st.view.appendChild(st.pq);
+    item.style.animation = 'none'; flyFromBox(item.querySelector('.cc-msg'));
     requestAnimationFrame(toBottom);
   });
   // only what is on screen now (old menus further up in the scrollback must not count)

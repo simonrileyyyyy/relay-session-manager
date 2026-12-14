@@ -185,8 +185,8 @@ body.cl-custom-titlebar #cl-titlebar { background: var(--void); font: var(--h-w9
 body:not(.cl-chat-on) #cl-chat-tabs { opacity: 0.55; transition: opacity .15s; }
 body:not(.cl-chat-on) #cl-chat-tabs:hover { opacity: 1; }
 
-.cc-turn { margin-bottom: 16px; content-visibility: auto; contain-intrinsic-size: auto 120px; }
-.cc-turn:last-child { content-visibility: visible; }
+.cc-turn { margin-bottom: 16px; }
+
 .cc-who { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font: var(--h-w8) var(--h-style) calc(14px * var(--h-size))/1 var(--hud-cond); letter-spacing: calc(0.1em * var(--h-track)); text-transform: var(--h-case); color: rgba(var(--fg), 0.5); }
 .cc-who i { width: 7px; height: 7px; transform: rotate(45deg); background: rgba(var(--fg), 0.5); }
 .cc-turn.claude .cc-who { color: var(--t1); }
