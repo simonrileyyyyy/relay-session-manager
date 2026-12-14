@@ -698,27 +698,14 @@
   function flyFromBox(msg) {
     if (!msg || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const box = document.querySelector('.cl-composer-box'); if (!box) return;
-    const ta = box.querySelector('textarea') || box;
     toBottom();
-    const to = msg.getBoundingClientRect(), from = ta.getBoundingClientRect();
-    const op = +getComputedStyle(msg).opacity || 1;            // waiting bubbles end faded
-    // a copy flies from where you typed, over the message box, into the bubble's place
-    const fly = msg.cloneNode(true);
-    fly.classList.add('cc-fly');
-    Object.assign(fly.style, { position: 'fixed', left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px', margin: '0', zIndex: '9999', pointerEvents: 'none', boxSizing: 'border-box', transformOrigin: '0 0' });
-    const cs = getComputedStyle(msg);                          // it lives above everything, so it carries the bubble's look with it
-    for (const k of ['background-color', 'color', 'font', 'line-height', 'letter-spacing', 'padding', 'border-radius', 'border-right', 'border-left', 'border-top', 'border-bottom', 'text-align', 'white-space', 'word-break', 'overflow-wrap']) fly.style.setProperty(k, cs.getPropertyValue(k));
-    document.body.appendChild(fly);
-    msg.style.visibility = 'hidden';
-    const dx = from.left - to.left, dy = from.top + 2 - to.top;
-    const anim = fly.animate([
-      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.94)', opacity: 0.35 },
-      { transform: 'translate(' + (dx * 0.12) + 'px,' + (dy * 0.12) + 'px) scale(.995)', opacity: op, offset: 0.7 },
+    const b = box.getBoundingClientRect(), m = msg.getBoundingClientRect();
+    const dy = Math.max(24, b.top + 12 - m.top), op = +getComputedStyle(msg).opacity || 1;   // waiting bubbles end faded
+    msg.animate([
+      { transform: 'translateY(' + dy + 'px) scale(.96)', opacity: 0 },
+      { transform: 'translateY(' + (dy * 0.25) + 'px) scale(.99)', opacity: op, offset: 0.55 },
       { transform: 'none', opacity: op },
-    ], { duration: 460, easing: 'cubic-bezier(.22,1,.36,1)' });
-    const done = () => { msg.style.visibility = ''; fly.remove(); };
-    anim.onfinish = done; anim.oncancel = done;
-    setTimeout(done, 900);
+    ], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
   }
   window.addEventListener('cl-sent', (e) => {
     const d = e.detail || {}; const here = viewEntry();
