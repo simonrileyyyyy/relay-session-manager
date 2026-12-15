@@ -115,6 +115,9 @@
     let h = esc(String(text).replace(/`([^`\n]+)`/g, (m, code) => hold(ABS_START.test(code.trim()) || REL_FILE.test(code.trim()) ? fileLink(code.trim(), true) : '<code>' + esc(code) + '</code>')));
     // links become placeholders too, so the file-path pass can't touch them
     h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, t, u) => hold('<a href="' + u + '" target="_blank" rel="noopener">' + t + '</a>'));
+    // [name](file:///G:/My%20Drive/x.mp4), [name](<G:\My Drive\x.mp4>), [name](C:\x\y.txt) and bare file:/// URLs: links to the file
+    h = h.replace(/\[([^\]]+)\]\(\s*(?:&lt;)?((?:file:\/\/\/?|[A-Za-z]:[\\/]|\\\\)[^)]*?)(?:&gt;)?\s*\)/g, (m, t, u) => { const p = filePathOf(u); return p ? hold(fileLink(p, false, t)) : m; });
+    h = h.replace(/(^|[\s(])(file:\/\/\/?[^\s<\u0000]+[^\s<\u0000.,;:)])/g, (m, pre, u) => { const p = filePathOf(u); return p ? pre + hold(fileLink(p, false)) : m; });
     h = h.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
     h = h.replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
     h = h.replace(/(^|[\s(])(https?:\/\/[^\s<\u0000]+[^\s<\u0000.,;:)])/g, (m, pre, u) => pre + hold('<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'));
@@ -122,9 +125,20 @@
     return h.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
   }
   const REL_FILE = /^(?:\.{1,2}[\\/])?(?:[\w@.\-]+[\\/])*[\w@\-][\w@.\-]*\.(?:js|mjs|cjs|jsx|ts|tsx|json|md|mdx|css|scss|sass|less|html?|py|lua|rs|go|java|kt|swift|c|h|cc|cpp|hpp|cs|rb|php|sh|ps1|bat|cmd|ya?ml|toml|xml|txt|sql|vue|svelte|dart|env|ini|cfg|conf|gradle|lock|csv|log|png|jpe?g|gif|svg|webp|mp4|webm|mov|mkv|pdf|docx?|xlsx?|pptx?|odt|rtf|mp3|wav|m4a|flac|ogg|opus|aac|zip)$/i;
-  function fileLink(p, code) {
+  function fileLink(p, code, label) {
     const name = p.split(/[\\/]/).pop();
-    return '<a class="cc-path' + (code ? ' code' : '') + '" data-path="' + esc(p) + '" title="' + esc(p) + '">' + esc(name || p) + '</a>';
+    return '<a class="cc-path' + (code ? ' code' : '') + '" data-path="' + esc(p) + '" title="' + esc(p) + '">' + (label != null ? label : esc(name || p)) + '</a>';
+  }
+  // a file:/// URL (or a plain path) from html-escaped text -> a local path
+  function filePathOf(u) {
+    let s = String(u).replace(/&amp;/g, '&').trim();
+    if (/^file:/i.test(s)) {
+      s = s.replace(/^file:\/\/\/?/i, '');
+      try { s = decodeURIComponent(s); } catch {}
+      if (/^[A-Za-z]:\//.test(s)) s = s.replace(/\//g, '\\');
+      else if (!/^[A-Za-z]:/.test(s)) s = '/' + s;
+    }
+    return ABS_START.test(s) ? s : null;
   }
   function mediaFor(html) {
     // Pictures and videos named in a block are shown under it.

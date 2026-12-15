@@ -1,6 +1,6 @@
 {
   "name": "relay-session-manager",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "A clean desktop app for running and reading many Claude Code sessions, as chats or terminals.",
   "author": {
