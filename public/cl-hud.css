@@ -316,3 +316,7 @@ a.cc-path:hover { color: var(--accent); }
 #cl-composer .cl-composer-info small { font: var(--h-w7) var(--h-style) calc(12px * var(--h-size))/1 var(--hud-cond); letter-spacing: calc(.08em * var(--h-track)); text-transform: var(--h-case); color: var(--hud-t4); }
 #cl-composer .cl-composer-info b { font: var(--h-w8) var(--h-style) calc(15px * var(--h-size))/1 var(--hud-cond); letter-spacing: calc(.03em * var(--h-track)); text-transform: var(--h-case); }
 #cl-composer .cl-composer-box textarea { flex: 1 1 200px; }
+.cl-ask-switch { width: 340px; }
+.cl-ask-switch .q { display: flex; flex-direction: column; gap: 5px; padding: 8px 12px 10px; }
+.cl-ask-switch .q b { font: 600 14.5px/1.25 var(--body, 'Barlow'), sans-serif; color: var(--t1); }
+.cl-ask-switch .q span { font: 400 13px/1.4 var(--body, 'Barlow'), sans-serif; color: var(--hud-t4); }

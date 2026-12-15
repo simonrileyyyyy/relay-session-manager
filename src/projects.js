@@ -733,7 +733,7 @@ async function attachFolder(id, spec) {
   const sortOrder = existing.reduce((max, f) => Math.max(max, f.sortOrder || 0), -1) + 1;
   db.upsertProjectFolder({ projectId: id, path: normalized.path, mode: 'in-place', sortOrder });
   db.updateProject(id, { modified: new Date().toISOString() });
-  defaultStartToFirstFolder(id);
+  if (!existing.length) defaultStartToFirstFolder(id);   // later folders never move an existing choice
   await syncProjectBrief(id);
   notifyRendererProjectsChanged();
   return { ok: true, project: loadProjectNode(id) };
@@ -866,7 +866,7 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
 
   const sortOrder = existing.reduce((max, f) => Math.max(max, f.sortOrder || 0), -1) + 1;
   db.upsertProjectFolder({ projectId: project.id, path: target, mode: 'worktree', sourcePath: source, branch, sortOrder });
-  defaultStartToFirstFolder(project.id);
+  if (!existing.length) defaultStartToFirstFolder(project.id);
   db.updateProject(project.id, { modified: new Date().toISOString() });
   await syncProjectBrief(project.id);
   log.info?.(`[projects] worktree ${target} on ${branch} from ${source}`);

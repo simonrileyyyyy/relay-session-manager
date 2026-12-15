@@ -167,7 +167,7 @@
         else if (looksLikeFile(uri)) showTooltip(event, `File unavailable: ${uri}`);
       },
       leave,
-      // the hovered link's target once resolved (null for web links)
+      // the hovered link's target, as a promise: { filePath } for files, { url } for web links
       hoveredTarget: () => hovered?.promise || null,
       dispose() { disposed = true; leave(); cache.clear(); },
     };

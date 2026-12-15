@@ -242,6 +242,10 @@ async function showResumeSessionDialog(session) {
       error.textContent = err.message; error.hidden = false;
       return;
     }
+    // The form starts on the global defaults. A model or effort left there is not a
+    // choice, so main keeps the session's own (switching it re-reads the whole chat).
+    options.explicitModel = (options.model || '') !== ((effective && effective.model) || '');
+    options.explicitEffort = (options.effort || '') !== ((effective && effective.effort) || '');
     close();
     openSession(session, options);
   }

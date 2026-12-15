@@ -1149,6 +1149,10 @@ ipcMain.handle('rl-change-undo', async (_e, sessionId, filePath) => {
 });
 
 const clTxFiles = new Map();
+/** A message you typed (not a tool result, meta note or subagent turn). */
+function clIsPrompt(o) {
+  return !!(o && o.type === 'user' && !o.isMeta && !o.isSidechain && o.message && (typeof o.message.content === 'string' || (Array.isArray(o.message.content) && o.message.content.some((b) => b && b.type === 'text'))));
+}
 function clSlim(o) { // keep only what the chat view draws; tool output and inputs are capped
   if (!o || o.isSidechain) return null;
   const cut = (v, n) => { v = String(v == null ? '' : v); return v.length > n ? v.slice(0, n) + '\n…' : v; };
@@ -1206,11 +1210,18 @@ ipcMain.handle('cl-transcript-before', (_event, sessionId, end) => {
     const id = String(sessionId || ''); const file = clTxFiles.get(id);
     if (!/^[0-9a-zA-Z_-]{8,80}$/.test(id) || !file || !fs.existsSync(file)) return { error: 'not found' };
     const stop = Math.min(Math.max(0, Number(end) || 0), fs.statSync(file).size); if (!stop) return { records: [], start: 0 };
-    const start = Math.max(0, stop - 8 * 1024 * 1024), buf = Buffer.alloc(stop - start);
-    const fd = fs.openSync(file, 'r'); try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    let text = buf.toString('utf8'); let cut = start;
-    if (start > 0) { const nl = text.indexOf('\n'); cut = start + Buffer.byteLength(text.slice(0, nl + 1)); text = text.slice(nl + 1); }
-    const objs = []; for (const l of text.split('\n')) { if (!l) continue; try { objs.push(JSON.parse(l)); } catch {} }
+    // Like the first read: grow past image-heavy stretches (~1 MB a line) until the
+    // page holds at least one of your prompts, up to 48 MB.
+    let start, cut, objs;
+    for (let span = 8 * 1024 * 1024; ; span = Math.min(span * 2, 48 * 1024 * 1024)) {
+      start = Math.max(0, stop - span); const buf = Buffer.alloc(stop - start);
+      const fd = fs.openSync(file, 'r'); try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
+      let nl = 0; cut = start;
+      if (start > 0) { nl = buf.indexOf(10) + 1; cut = start + nl; }
+      objs = []; for (const l of buf.subarray(nl).toString('utf8').split('\n')) { if (!l) continue; try { objs.push(JSON.parse(l)); } catch {} }
+      const prompt = objs.some(clIsPrompt);
+      if (!start || prompt || span >= 48 * 1024 * 1024) break;
+    }
     const inChain = (o) => o && o.uuid && !o.isSidechain;
     const chain = clTxChain.get(file) || {}; const byId = new Map(); objs.forEach((o, i) => { if (inChain(o)) byId.set(o.uuid, i); });
     const live = new Set(); let pid = chain.headParent, earliest = objs.length;
@@ -1256,19 +1267,39 @@ ipcMain.handle('cl-transcript', (_event, sessionId, offset) => {
     const size = fs.statSync(file).size;
     let start = Math.max(0, Number(offset) || 0), truncated = false;
     if (start > size) start = 0;
-    const TAIL = 8 * 1024 * 1024;
-    if (start === 0 && size > TAIL) { start = size - TAIL; truncated = true; }
-    if (start >= size) return { offset: size, records: [] };
-    const len = Math.min(size - start, 16 * 1024 * 1024);
-    const buf = Buffer.alloc(len);
-    const fd = fs.openSync(file, 'r');
-    try { fs.readSync(fd, buf, 0, len, start); } finally { fs.closeSync(fd); }
-    const last = buf.lastIndexOf(10);
-    if (last < 0) return { offset: start, records: [] };
-    const lines = buf.subarray(0, last).toString('utf8').split('\n');
-    if (truncated) lines.shift();
-    const objs = [];
-    for (const l of lines) { if (!l) continue; try { objs.push(JSON.parse(l)); } catch {} }
+    // Opening a long chat reads only its end. 8 MB is plenty for text, but image reads
+    // (a screenshot or video frame is ~1 MB per line) can fill it with a single turn's
+    // tool results, leaving none of your messages. So the window grows until it holds
+    // a few of your prompts, up to 48 MB.
+    const TAIL = 8 * 1024 * 1024, TAIL_MAX = 48 * 1024 * 1024, WANT_PROMPTS = 4;
+    const readWindow = (from, len) => {
+      const buf = Buffer.alloc(len);
+      const fd = fs.openSync(file, 'r');
+      try { fs.readSync(fd, buf, 0, len, from); } finally { fs.closeSync(fd); }
+      return buf;
+    };
+    let buf, last, objs;
+    if (start === 0 && size > TAIL) {
+      truncated = true;
+      for (let span = TAIL; ; span = Math.min(span * 2, TAIL_MAX, size)) {
+        start = size - span;
+        buf = readWindow(start, span); last = buf.lastIndexOf(10);
+        if (last < 0) return { offset: start, records: [] };
+        // begin at a whole line, and report that as the start: "Show earlier" reads up to it
+        const nl = start > 0 ? buf.indexOf(10) + 1 : 0;
+        const lines = buf.subarray(nl, last).toString('utf8').split('\n');
+        if (start > 0) start += nl; else truncated = false;
+        objs = [];
+        for (const l of lines) { if (!l) continue; try { objs.push(JSON.parse(l)); } catch {} }
+        if (!start || span >= TAIL_MAX || objs.filter(clIsPrompt).length >= WANT_PROMPTS) break;
+      }
+    } else {
+      if (start >= size) return { offset: size, records: [] };
+      buf = readWindow(start, Math.min(size - start, 16 * 1024 * 1024)); last = buf.lastIndexOf(10);
+      if (last < 0) return { offset: start, records: [] };
+      objs = [];
+      for (const l of buf.subarray(0, last).toString('utf8').split('\n')) { if (!l) continue; try { objs.push(JSON.parse(l)); } catch {} }
+    }
     // Rewinds: the transcript keeps the abandoned branch, and the next prompt points back to an
     // earlier message. Follow the parent links so only the live branch is shown.
     const inChain = (o) => o && o.uuid && !o.isSidechain;
@@ -1294,8 +1325,9 @@ ipcMain.handle('cl-transcript', (_event, sessionId, offset) => {
     const records = [];
     for (const o of objs) {
       if (inChain(o)) {
-        const newPrompt = o.type === 'user' && !o.isMeta && o.message && (typeof o.message.content === 'string' || (Array.isArray(o.message.content) && o.message.content.some((b) => b && b.type === 'text')));
-        if (newPrompt && o.parentUuid && chain.last && o.parentUuid !== chain.last && chain.known.has(o.parentUuid)) { clTxChain.delete(file); return { reset: true }; }
+        // a prompt that does not continue the last message is a rewind: start over on the new branch
+        // (a null parent is a rewind to the very first message)
+        if (clIsPrompt(o) && chain.last && o.parentUuid !== chain.last && (!o.parentUuid || chain.known.has(o.parentUuid))) { clTxChain.delete(file); return { reset: true }; }
         chain.known.add(o.uuid); chain.last = o.uuid;
       }
       const r = clSlim(o); if (r) records.push(r);
@@ -1809,6 +1841,7 @@ ipcMain.handle('set-setting', (_event, key, value) => {
   }
 
   setSetting(key, value);
+  if (key === 'global') applyUpdatePref();
 
   if (key === 'global') {
     const after = [...disabledHarnessIds()].sort().join(',');
@@ -1992,6 +2025,44 @@ ipcMain.handle('archive-session', (_event, sessionId, archived) => {
 });
 
 // --- IPC: open-terminal ---
+/** The model and effort of a transcript's latest assistant turn, read from its tail. */
+function lastModelAndEffort(tp) {
+  const out = { model: null, effort: null };
+  if (!tp) return out;
+  let fd;
+  try {
+    fd = fs.openSync(tp, 'r');
+    const size = fs.fstatSync(fd).size;
+    // read backwards in 1 MB chunks; a line cut by a chunk edge is carried into the next
+    // (earlier) chunk, so long lines are parsed whole
+    let carry = Buffer.alloc(0);
+    for (let end = size, tries = 0; end > 0 && tries < 16 && !out.model; tries++) {
+      const len = Math.min(1024 * 1024, end), chunk = Buffer.alloc(len);
+      fs.readSync(fd, chunk, 0, len, end - len);
+      end -= len;
+      const buf = Buffer.concat([chunk, carry]);
+      const first = end > 0 ? buf.indexOf(10) : -1;   // bytes before it may belong to a longer line
+      carry = first >= 0 ? buf.subarray(0, first) : Buffer.alloc(0);
+      const lines = buf.subarray(first + 1).toString('utf8').split('\n');
+      for (let i = lines.length - 1; i >= 0 && !out.model; i--) {
+        const l = lines[i];
+        if (!l.includes('"type":"assistant"')) continue;
+        try {
+          const o = JSON.parse(l);
+          if (o.type !== 'assistant' || o.isSidechain) continue;
+          const m = o.requestedModel || o.message?.model;
+          if (!m || m === '<synthetic>') continue;
+          out.model = String(m);
+          const e = o.perTurnEffort || o.effort;
+          if (e) out.effort = String(e);
+        } catch {}
+      }
+      if (first < 0 && end > 0) carry = buf;   // no line break in this chunk at all: keep growing it
+    }
+  } catch {} finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+  return out;
+}
+
 ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, sessionOptions) => {
   if (!mainWindow) return { ok: false, error: 'no window' };
 
@@ -2085,6 +2156,32 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
         log.error('[projects] launch context failed', err);
       }
     }
+  }
+
+  // Resuming (or forking) a Claude session keeps the model and effort it was
+  // last using. Starting it on the default instead switches the model under
+  // an existing conversation, which re-reads the whole chat without the
+  // prompt cache — paid for, and never shown in the chat.
+  if (!isPlainTerminal && (!startFresh || sessionOptions?.forkFrom)) {
+    try {
+      const fromId = sessionOptions?.forkFrom || sessionId;
+      const row = getCachedSession(fromId);
+      if (row && (!row.runtime || row.runtime === 'claude')) {
+        const last = lastModelAndEffort(getHarness('claude').transcriptPath(row));
+        const so = sessionOptions || {};
+        // the default alias already names this model family ("opus" for claude-opus-…, maybe
+        // with [1m]): keep it, so a 1M-context default is not narrowed to the bare id
+        const family = (m) => (String(m || '').toLowerCase().match(/opus|sonnet|haiku|fable/) || [''])[0];
+        const keepModel = so.explicitModel || !last.model || (so.model && family(so.model) && family(so.model) === family(last.model));
+        const keepEffort = so.explicitEffort || !last.effort;
+        if (!keepModel || !keepEffort) {
+          sessionOptions = { ...so };
+          if (!keepModel) sessionOptions.model = last.model;
+          if (!keepEffort) sessionOptions.effort = last.effort;
+          log.info(`[launch] ${fromId}: keeping model ${last.model || '-'} / effort ${last.effort || '-'}`);
+        }
+      }
+    } catch (err) { log.warn('[launch] could not read the session model', err?.message || err); }
   }
 
   // Which CLI drives this session. The cached row is authoritative for anything
@@ -2838,6 +2935,15 @@ function startHarnessWatchers() {
 ipcMain.handle('get-app-version', () => app.getVersion());
 
 // --- IPC: auto-updater ---
+// Settings → Updates: "Automatic" (the default) checks every few hours, downloads in
+// the background and installs when Relay closes. "Manual" never checks by itself and
+// installs only from the Restart and update button; Check for updates still works.
+function autoUpdateOn() {
+  try { return (getSetting('global') || {}).autoUpdate !== 'off'; } catch { return true; }
+}
+function applyUpdatePref() {
+  if (autoUpdater) autoUpdater.autoInstallOnAppQuit = autoUpdateOn();
+}
 ipcMain.handle('updater-check', () => {
   if (!autoUpdater) return { available: false, dev: true };
   return autoUpdater.checkForUpdates();
@@ -2879,9 +2985,11 @@ if (!gotSingleInstanceLock) {
 
     // Check for updates after launch
     if (autoUpdater) {
-      setTimeout(() => autoUpdater.checkForUpdates().catch(e => log.error('[updater] check failed:', e?.message || String(e))), 5000);
+      applyUpdatePref();
+      const autoCheck = () => { if (autoUpdateOn()) autoUpdater.checkForUpdates().catch(e => log.error('[updater] check failed:', e?.message || String(e))); };
+      setTimeout(autoCheck, 5000);
       // Re-check every 4 hours for long-running sessions
-      setInterval(() => autoUpdater.checkForUpdates().catch(e => log.error('[updater] check failed:', e?.message || String(e))), 4 * 60 * 60 * 1000);
+      setInterval(autoCheck, 4 * 60 * 60 * 1000);
     }
 
     app.on('activate', () => {

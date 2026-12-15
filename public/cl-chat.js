@@ -84,9 +84,10 @@
     preview(p);
   }
   // Videos and audio play in a player of their own: nothing else (terminal redraws, panels) can close it.
+  let closePlayer = null;
   function playVideo(p) {
     const audio = AUDIO.test(p);
-    document.querySelectorAll('.cc-player').forEach((n) => n.remove());
+    if (closePlayer) closePlayer();
     const box = el('div', 'cc-player');
     box.innerHTML = '<div class="cc-player-card"><div class="cc-player-h"><span title="' + esc(p) + '">' + esc(p.split(/[\\/]/).pop()) + '</span>'
       + '<button data-c="reveal">Show in folder</button><button data-c="ext">Open in app</button><button data-c="x" title="Close (Esc)">×</button></div>'
@@ -97,7 +98,8 @@
     const v = box.querySelector('video, audio');
     v.addEventListener('error', () => { const tt = window.smToast || (() => {}); tt(audio ? 'This audio can’t play here. Opening it in your audio app.' : 'This video can’t play here. Opening it in your video app.'); close(); try { window.api.rlOpenFile(p); } catch {} });
     const key = (e) => { if (e.key === 'Escape' && !document.fullscreenElement) { e.preventDefault(); e.stopPropagation(); close(); } };
-    function close() { try { v.pause(); } catch {} box.remove(); document.removeEventListener('keydown', key, true); }
+    function close() { try { v.pause(); } catch {} box.remove(); document.removeEventListener('keydown', key, true); if (closePlayer === close) closePlayer = null; }
+    closePlayer = close;
     document.addEventListener('keydown', key, true);
     box.addEventListener('mousedown', (e) => { if (e.target === box) close(); });
     box.addEventListener('click', (e) => {
@@ -116,8 +118,8 @@
     // links become placeholders too, so the file-path pass can't touch them
     h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, t, u) => hold('<a href="' + u + '" target="_blank" rel="noopener">' + t + '</a>'));
     // [name](file:///G:/My%20Drive/x.mp4), [name](<G:\My Drive\x.mp4>), [name](C:\x\y.txt) and bare file:/// URLs: links to the file
-    h = h.replace(/\[([^\]]+)\]\(\s*(?:&lt;)?((?:file:\/\/\/?|[A-Za-z]:[\\/]|\\\\)[^)]*?)(?:&gt;)?\s*\)/g, (m, t, u) => { const p = filePathOf(u); return p ? hold(fileLink(p, false, t)) : m; });
-    h = h.replace(/(^|[\s(])(file:\/\/\/?[^\s<\u0000]+[^\s<\u0000.,;:)])/g, (m, pre, u) => { const p = filePathOf(u); return p ? pre + hold(fileLink(p, false)) : m; });
+    h = h.replace(/\[([^\]]+)\]\(\s*(?:&lt;((?:file:\/\/|[A-Za-z]:[\\/]|\\\\).+?)&gt;|((?:file:\/\/|[A-Za-z]:[\\/]|\\\\)[^)]*?))\s*\)/g, (m, t, a, b) => { const p = filePathOf(a || b); return p ? hold(fileLink(p, false, t)) : m; });
+    h = h.replace(/(^|[\s(])(file:\/\/[^\s<\u0000]+[^\s<\u0000.,;:)])/g, (m, pre, u) => { const p = filePathOf(u); return p ? pre + hold(fileLink(p, false)) : m; });
     h = h.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
     h = h.replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
     h = h.replace(/(^|[\s(])(https?:\/\/[^\s<\u0000]+[^\s<\u0000.,;:)])/g, (m, pre, u) => pre + hold('<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'));
@@ -133,9 +135,11 @@
   function filePathOf(u) {
     let s = String(u).replace(/&amp;/g, '&').trim();
     if (/^file:/i.test(s)) {
-      s = s.replace(/^file:\/\/\/?/i, '');
+      const unc = /^file:\/\/(?!\/)(?!localhost\/)[^/]/i.test(s);   // file://server/share/x
+      s = s.replace(/^file:\/\/(?:localhost)?\/?/i, '');
       try { s = decodeURIComponent(s); } catch {}
-      if (/^[A-Za-z]:\//.test(s)) s = s.replace(/\//g, '\\');
+      if (unc) s = '\\\\' + s.replace(/\//g, '\\');
+      else if (/^[A-Za-z]:\//.test(s)) s = s.replace(/\//g, '\\');
       else if (!/^[A-Za-z]:/.test(s)) s = '/' + s;
     }
     return ABS_START.test(s) ? s : null;
@@ -661,7 +665,8 @@
       const opt = e.target.closest('[data-key]');
       if (opt && shownFor) { send(shownFor, opt.dataset.key); setTimeout(poll, 120); return; }
       const p = e.target.closest('[data-path]');
-      if (p && p.tagName !== 'IMG') { e.preventDefault(); openPath(p.dataset.path); return; }
+      // inline pictures and players carry data-path only for the right-click menu; their own clicks stay theirs
+      if (p && !/^(IMG|VIDEO|AUDIO)$/.test(p.tagName)) { e.preventDefault(); openPath(p.dataset.path); return; }
       const z = e.target.closest('img[data-zoom], .cc-media img');
       if (z) { zoom(z.src); return; }
       const a = e.target.closest('a[href^="http"]');
@@ -758,7 +763,15 @@
             if (res.truncated && !st.offset) { st.headStart = res.start || 0; moreRow(st); }
             const mo = st.loaded && shownFor === id ? new MutationObserver(() => {}) : null;   // only for replies arriving while you watch
             if (mo) mo.observe(st.view, { childList: true, subtree: true });
+            const youBefore = st.view.querySelectorAll(':scope > .cc-turn.you').length;
             for (const r of res.records) { try { apply(st, r); } catch (err) { console.warn('[cl-chat] record', err); } }
+            // A rewind hides its turn and everything after it until the transcript branches
+            // (the reset above). A new prompt arriving without a branch means the rewind
+            // never took effect: unhide, or every later message would stay hidden for good.
+            if (st.loaded && st.view.querySelectorAll(':scope > .cc-turn.you').length > youBefore) {
+              try { localStorage.removeItem('rlRewound:' + id); } catch {}
+              st.view.querySelectorAll('.rw-cut').forEach((x) => x.classList.remove('rw-cut'));
+            }
             if (mo) { riseIn(mo.takeRecords()); mo.disconnect(); }
             trim(st);
           }
@@ -1269,11 +1282,43 @@
     setTimeout(() => { document.addEventListener('mousedown', d._out, true); document.addEventListener('keydown', d._key, true); }, 0);
     requestAnimationFrame(() => d.classList.add('in'));
   }
+  function askSwitch(label, ctx) {
+    return new Promise((resolve) => {
+      document.querySelectorAll('.cl-ctx').forEach((n) => n.remove());
+      const anchor = document.querySelector('.cl-composer-info [data-act="model"]');
+      const m = el('div', 'cl-ctx cl-ask-switch');
+      m.setAttribute('role', 'dialog');
+      const k = ctx >= 1000 ? Math.round(ctx / 1000) + 'k' : String(ctx);
+      m.innerHTML = '<div class="q"><b>Switch to ' + esc(label) + '?</b><span>Claude re-reads the whole chat (' + esc(k) + ' tokens) on the new model, without the usual cache discount. On a long chat that uses a lot of credits.</span></div>'
+        + '<button data-c="yes">Switch to ' + esc(label) + '</button><button data-c="no">Keep the current model</button>';
+      document.body.appendChild(m);
+      const r = anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 160, top: innerHeight - 80 };
+      m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+      m.style.top = Math.max(8, r.top - m.offsetHeight - 10) + 'px';
+      const done = (ok) => { m.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); resolve(ok); };
+      const out = (e) => { if (!m.contains(e.target)) done(false); };
+      const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
+      setTimeout(() => { document.addEventListener('mousedown', out, true); document.addEventListener('keydown', key, true); }, 0);
+      m.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) done(b.dataset.c === 'yes'); });
+      const no = m.querySelector('[data-c="no"]'); if (no) no.focus();
+    });
+  }
   async function doSwitch(id, what, v, label) {
     const toast = window.smToast || (() => {});
     const here = activeEntry(); if (!here || here.id !== id) return;
     if (switching) return;
     if (readStatus(here.entry) || readPrompt(here.entry)) { toast('Wait until Claude is done'); return; }
+    // A new model re-reads the whole conversation without the prompt cache. Claude
+    // only warns in the terminal, so ask here instead of answering for the user.
+    if (what === 'model' && (stateFor(id).ctx || 0) > 0) {
+      switching = true;
+      let ok = false; try { ok = await askSwitch(label, stateFor(id).ctx); } finally { switching = false; }
+      if (!ok) return;
+      // the question may have stayed open a while: still this session, and still idle?
+      const now = activeEntry();
+      if (!now || now.id !== id) return;
+      if (readStatus(now.entry) || readPrompt(now.entry)) { toast('Wait until Claude is done'); return; }
+    }
     switching = true;
     try {
       if (what === 'mode') {

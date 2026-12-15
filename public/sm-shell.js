@@ -1715,6 +1715,7 @@
   // Settings shows the state and a button; when a download is ready the top bar
   // shows Update, and one click restarts Relay into the new version.
   const upd = { st: 'idle', v: '', pct: 0, ver: '', confirm: 0 };
+  let updAuto = true;   // Settings → Install updates
   if (window.api && window.api.getAppVersion) window.api.getAppVersion().then((v) => { upd.ver = v || ''; paintUpd(); }).catch(() => {});
   if (window.api && window.api.onUpdaterEvent) window.api.onUpdaterEvent((type, d) => {
     d = d || {};
@@ -1748,7 +1749,7 @@
     const t = $('sm-upd-text'), b = $('sm-upd-go'); if (!t || !b) return;
     const cur = upd.ver ? 'Version ' + upd.ver + '. ' : '';
     const S = {
-      idle: [cur + 'Relay checks for new versions by itself.', 'Check for updates', false],
+      idle: [cur + (updAuto ? 'Relay checks for new versions by itself.' : 'Relay doesn\u2019t check for new versions by itself.'), 'Check for updates', false],
       checking: [cur + 'Checking for a new version\u2026', 'Checking\u2026', true],
       latest: [cur + 'You have the latest version.', 'Check again', false],
       downloading: [cur + 'Downloading version ' + upd.v + '\u2026 ' + upd.pct + '%', 'Downloading ' + upd.pct + '%', true],
@@ -1762,6 +1763,7 @@
 
   async function openSettings() {
     const glob = (await window.api.getSetting('global').catch(() => null)) || {};
+    updAuto = glob.autoUpdate !== 'off';
     const ui = Object.assign({ openIn: 'chat', size: 'm' }, JSON.parse(localStorage.smUi || '{}'));
     const seg = (k, opts, cur) => '<div class="sm-seg" data-k="' + k + '">' + opts.map(([v, l]) => '<button data-v="' + esc(v) + '" class="' + (String(cur || '') === v ? 'on' : '') + '">' + esc(l) + '</button>').join('') + '</div>';
     const opt = (b, s, c) => '<div class="opt"><b>' + b + '</b><small>' + s + '</small>' + c + '</div>';
@@ -1789,6 +1791,7 @@
         + '<button data-v="custom" class="' + (ui.theme === 'custom' ? 'on' : '') + '" title="Pick any colour"><i class="sm-cust-sw" style="background:' + esc(ui.themeColor || '#b4f02a') + '"></i>Custom</button>'
         + '<input type="color" id="sm-theme-color" tabindex="-1" aria-label="Custom colour" value="' + esc(ui.themeColor || '#b4f02a') + '"></div>')
       + '<div class="grp">Relay</div>'
+      + opt('Install updates', 'Automatic downloads new versions in the background and installs them when you close Relay. Manual only updates when you press Check for updates and then Restart and update.', seg('autoUpdate', [['', 'Automatic'], ['off', 'Manual']], glob.autoUpdate === 'off' ? 'off' : ''))
       + '<div class="opt sm-upd-row"><b>Updates</b><small id="sm-upd-text"></small><div class="sm-seg"><button id="sm-upd-go"></button></div></div>'
       + '</div>', (b) => {
         paintUpd();
@@ -1831,6 +1834,7 @@
           const cur = (await window.api.getSetting('global').catch(() => null)) || {};
           if (k === 'permissionMode') { cur.permissionMode = v || null; cur.dangerouslySkipPermissions = v === 'bypassPermissions'; } else cur[k] = v;
           await window.api.setSetting('global', cur); savedAt(grp);
+          if (k === 'autoUpdate') { updAuto = v !== 'off'; paintUpd(); }
         }));
       });
   }
