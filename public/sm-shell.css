@@ -2035,3 +2035,34 @@ body:not(.pane-anim) #sm-side, body:not(.pane-anim) #rl-files, body:not(.pane-an
 #rl-files .rf-edshow { display: none !important; }
 body.rl-code-on.rl-ed-off #rl-files .rf-edshow { display: grid !important; color: var(--accent); }
 body.rl-code-on #rl-files .rf-edhide { width: 44px; }
+
+/* the agent's step list under the chat (TodoWrite / Antigravity steps) */
+#cl-chat .cc-todo { margin: 0 0 10px; padding: 10px 14px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-2); background: var(--panel, transparent); font: 400 13.5px/1.45 var(--body); color: var(--t2); }
+#cl-chat .cc-todo-h { font: 500 12.5px/1 var(--body); color: var(--t3); margin-bottom: 8px; }
+#cl-chat .cc-todo-h b { color: var(--t1); font-weight: 600; }
+#cl-chat .cc-todo ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+#cl-chat .cc-todo li { display: flex; align-items: flex-start; gap: 9px; }
+#cl-chat .cc-todo li i { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--t3); }
+#cl-chat .cc-todo li.now { color: var(--t1); }
+#cl-chat .cc-todo li.now i { box-shadow: inset 0 0 0 1.5px var(--accent); background: radial-gradient(circle, var(--accent) 0 3px, transparent 3.5px); }
+#cl-chat .cc-todo li.done { color: var(--t3); }
+#cl-chat .cc-todo li.done span { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--t3) 60%, transparent); }
+#cl-chat .cc-todo li.done i { box-shadow: none; background: var(--accent); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='6'/%3E%3C/svg%3E"); }
+#cl-chat.ended .cc-todo { display: none !important; }
+#cl-chat .cc-todo:empty { display: none; }
+#cl-chat .cc-todo { width: fit-content; min-width: 280px; max-width: 100%; box-sizing: border-box; }
+
+/* Relay's own video player (chat + terminal) */
+.cc-player { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: rgba(0, 0, 0, .62); animation: ccPlayerIn .16s ease-out; }
+.cc-player-card { display: flex; flex-direction: column; max-width: min(1100px, 88vw); max-height: 86vh; border-radius: 10px; overflow: hidden; background: var(--void, #0c0d0f); box-shadow: inset 0 0 0 1px var(--line-2), 0 24px 60px rgba(0, 0, 0, .5); }
+.cc-player-h { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 6px 0 14px; font: 500 13px/1 var(--body); color: var(--t2); }
+.cc-player-h span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t1); }
+.cc-player-h button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--t2); font: 500 12.5px/1 var(--body); cursor: pointer; }
+.cc-player-h button:hover { background: rgba(var(--fg), .08); color: var(--t1); }
+.cc-player-h button[data-c="x"] { width: 28px; padding: 0; font-size: 18px; }
+.cc-player video { display: block; max-width: 100%; max-height: calc(86vh - 40px); min-width: 360px; background: #000; outline: none; }
+@keyframes ccPlayerIn { from { opacity: 0; } to { opacity: 1; } }
+.cc-player.audio .cc-player-card { width: min(520px, 88vw); }
+.cc-player audio { display: block; width: 100%; padding: 4px 12px 14px; box-sizing: border-box; outline: none; }
+#cl-chat .cc-aud { display: block; }
+#cl-chat .cc-aud audio { display: block; width: min(420px, 100%); height: 40px; outline: none; }

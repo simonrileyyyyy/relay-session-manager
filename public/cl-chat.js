@@ -12,6 +12,8 @@
   const MODE_KEY = 'clChatMode:'; // + sessionId -> 'terminal'
   const IMAGE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
   const VIDEO = /\.(mp4|m4v|webm|mov|mkv|ogv)$/i;
+  const AUDIO = /\.(mp3|wav|m4a|aac|flac|ogg|oga|opus|weba)$/i;
+  const MEDIA = (p) => VIDEO.test(p) || AUDIO.test(p);
   const store = new Map(); // sessionId -> state
   let root = null, tabs = null, shownFor = null, polling = false, lastPoll = 0;
 
@@ -76,10 +78,36 @@
     if (!kind) { tt('Can\'t find ' + p0); return; }
     if (kind === 'dir') { try { window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p); } catch {} return; }
     const how = fileOpenPref();
+    if (how !== 'app' && MEDIA(p)) { playVideo(p); return; }
     if (how === 'app') { Promise.resolve(window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p)).then((r) => { if (r && r.error) tt('Could not open: ' + r.error); }); return; }
     if (how === 'editor' && window.rlOpenInEditor && !IMAGE.test(p)) { window.rlOpenInEditor(p); return; }
     preview(p);
   }
+  // Videos and audio play in a player of their own: nothing else (terminal redraws, panels) can close it.
+  function playVideo(p) {
+    const audio = AUDIO.test(p);
+    document.querySelectorAll('.cc-player').forEach((n) => n.remove());
+    const box = el('div', 'cc-player');
+    box.innerHTML = '<div class="cc-player-card"><div class="cc-player-h"><span title="' + esc(p) + '">' + esc(p.split(/[\\/]/).pop()) + '</span>'
+      + '<button data-c="reveal">Show in folder</button><button data-c="ext">Open in app</button><button data-c="x" title="Close (Esc)">×</button></div>'
+      + (audio ? '<audio controls autoplay data-path="' + esc(p) + '" src="' + esc(fileUrl(p)) + '"></audio>'
+        : '<video controls autoplay data-path="' + esc(p) + '" src="' + esc(fileUrl(p)) + '"></video>') + '</div>';
+    if (audio) box.classList.add('audio');
+    document.body.appendChild(box);
+    const v = box.querySelector('video, audio');
+    v.addEventListener('error', () => { const tt = window.smToast || (() => {}); tt(audio ? 'This audio can’t play here. Opening it in your audio app.' : 'This video can’t play here. Opening it in your video app.'); close(); try { window.api.rlOpenFile(p); } catch {} });
+    const key = (e) => { if (e.key === 'Escape' && !document.fullscreenElement) { e.preventDefault(); e.stopPropagation(); close(); } };
+    function close() { try { v.pause(); } catch {} box.remove(); document.removeEventListener('keydown', key, true); }
+    document.addEventListener('keydown', key, true);
+    box.addEventListener('mousedown', (e) => { if (e.target === box) close(); });
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.c === 'x') close();
+      else if (b.dataset.c === 'reveal') { try { window.api.clReveal(p); } catch {} }
+      else if (b.dataset.c === 'ext') { try { v.pause(); window.api.rlOpenFile(p); } catch {} }
+    });
+  }
+  window.rlPlayVideo = playVideo;
   function inline(text) {
     // text is raw; returns html. Code spans are set aside first so nothing inside
     // them is touched, while bold/italic can still wrap them (**`GET /x` returns…**).
@@ -93,7 +121,7 @@
     h = h.replace(PATH_RE, (m) => fileLink(m.replace(/&amp;/g, '&'), false));
     return h.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
   }
-  const REL_FILE = /^(?:\.{1,2}[\\/])?(?:[\w@.\-]+[\\/])*[\w@\-][\w@.\-]*\.(?:js|mjs|cjs|jsx|ts|tsx|json|md|mdx|css|scss|sass|less|html?|py|lua|rs|go|java|kt|swift|c|h|cc|cpp|hpp|cs|rb|php|sh|ps1|bat|cmd|ya?ml|toml|xml|txt|sql|vue|svelte|dart|env|ini|cfg|conf|gradle|lock|csv|log|png|jpe?g|gif|svg|webp|mp4|webm|mov|pdf)$/i;
+  const REL_FILE = /^(?:\.{1,2}[\\/])?(?:[\w@.\-]+[\\/])*[\w@\-][\w@.\-]*\.(?:js|mjs|cjs|jsx|ts|tsx|json|md|mdx|css|scss|sass|less|html?|py|lua|rs|go|java|kt|swift|c|h|cc|cpp|hpp|cs|rb|php|sh|ps1|bat|cmd|ya?ml|toml|xml|txt|sql|vue|svelte|dart|env|ini|cfg|conf|gradle|lock|csv|log|png|jpe?g|gif|svg|webp|mp4|webm|mov|mkv|pdf|docx?|xlsx?|pptx?|odt|rtf|mp3|wav|m4a|flac|ogg|opus|aac|zip)$/i;
   function fileLink(p, code) {
     const name = p.split(/[\\/]/).pop();
     return '<a class="cc-path' + (code ? ' code' : '') + '" data-path="' + esc(p) + '" title="' + esc(p) + '">' + esc(name || p) + '</a>';
@@ -106,7 +134,8 @@
       if (seen.has(path)) return m;
       seen.add(path);
       if (IMAGE.test(path)) out.push('<div class="cc-media"><img loading="lazy" src="' + esc(fileUrl(path)) + '" data-path="' + esc(path) + '" alt="" onerror="this.parentNode.remove()"></div>');
-      else if (VIDEO.test(path)) out.push('<div class="cc-media cc-vid"><video controls preload="metadata" src="' + esc(fileUrl(path)) + '#t=0.1" onerror="this.parentNode.remove()"></video><button type="button" class="cc-fs" title="Full screen (or double-click the video)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>');
+      else if (AUDIO.test(path)) out.push('<div class="cc-media cc-aud"><audio controls preload="metadata" data-path="' + esc(path) + '" src="' + esc(fileUrl(path)) + '" onerror="this.parentNode.remove()"></audio></div>');
+      else if (VIDEO.test(path)) out.push('<div class="cc-media cc-vid"><video controls preload="metadata" data-path="' + esc(path) + '" src="' + esc(fileUrl(path)) + '#t=0.1" onerror="this.parentNode.remove()"></video><button type="button" class="cc-fs" title="Full screen (or double-click the video)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>');
       return m;
     });
     return out.join('');
@@ -123,7 +152,7 @@
         const buf = []; i++;
         while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
         i++;
-        html += '<pre class="cc-code">' + (fence[1] ? '<span class="cc-lang">' + esc(fence[1]) + '</span>' : '') + '<code>' + esc(buf.join('\n')) + '</code></pre>';
+        html += '<pre class="cc-code">' + (fence[1] ? '<span class="cc-lang">' + esc(fence[1]) + '</span>' : '') + '<code>' + buf.map((l) => { const m = l.match(/^(\s*)((?:[A-Za-z]:[\\/]|\\\\)[^<>"|*?\n]*[^<>"|*?\s.,;:])\s*$/); return m ? esc(m[1]) + '<a class="cc-path code" data-path="' + esc(m[2]) + '" title="' + esc(m[2]) + '">' + esc(m[2]) + '</a>' : esc(l); }).join('\n') + '</code></pre>';
         continue;
       }
       if (!line.trim()) { i++; continue; }
@@ -325,7 +354,7 @@
     st.group.querySelector('.cc-steps').appendChild(step);
     st.steps.set(part.id, { step, group: st.group });
     updateGroup(st.group);
-    if (isPath && (part.name === 'Write' || part.name === 'Edit') && (IMAGE.test(what) || VIDEO.test(what))) turn.insertAdjacentHTML('beforeend', mediaFor(fileLink(what)));
+    if (isPath && (part.name === 'Write' || part.name === 'Edit') && (IMAGE.test(what) || MEDIA(what))) turn.insertAdjacentHTML('beforeend', mediaFor(fileLink(what)));
   }
   // Files Claude sends you (screenshots, GIFs, reports) show right in the chat: pictures and GIFs
   // inline, videos as players, anything else as a file you can click to open.
@@ -334,7 +363,7 @@
     const box = el('div', 'cc-files');
     if (input.caption) box.appendChild(el('div', 'cc-files-cap', esc(String(input.caption))));
     const media = [], other = [];
-    for (const f of input.files.map(String)) ((IMAGE.test(f) || VIDEO.test(f)) ? media : other).push(f);
+    for (const f of input.files.map(String)) ((IMAGE.test(f) || MEDIA(f)) ? media : other).push(f);
     if (media.length) box.insertAdjacentHTML('beforeend', '<div class="cc-files-media' + (media.length > 1 ? ' two' : '') + '">' + mediaFor(media.map((f) => fileLink(f)).join(' ')) + '</div>');
     if (other.length) box.insertAdjacentHTML('beforeend', '<div class="cc-files-list">' + other.map((f) => '<span class="cc-file">' + fileLink(f) + '</span>').join('') + '</div>');
     turn.appendChild(box);
@@ -419,7 +448,7 @@
           if (media) turn.insertAdjacentHTML('beforeend', media);
           st.group = null;
         } else if (p.t === 'tool' && /^(SendUserFile|SendUserFiles)$/.test(p.name) && p.input && Array.isArray(p.input.files)) { sentFiles(st, p.input); }
-        else if (p.t === 'tool') { noteTool(st, p); addTool(st, p); }
+        else if (p.t === 'tool') { if (p.name === 'TodoWrite' && p.input && Array.isArray(p.input.todos)) st.todos = p.input.todos; noteTool(st, p); addTool(st, p); }
       }
     } else if (rec.k === 'dur') {
       if (st.turn && st.lastKind === 'claude') {
@@ -456,7 +485,7 @@
         if (m[1]) selected = i;
       } else if (opts.length && lines[i].trim() && !/^\s{3,}\S/.test(lines[i])) break;
     }
-    if (opts.length < 2 || selected < 0 || opts[0].n !== 1) return readChecklist(lines) || readMenu(lines);
+    if (opts.length < 2 || selected < 0 || opts[0].n !== 1) return readSetup(lines) || readChecklist(lines) || readMenu(lines);
     for (let k = 1; k < opts.length; k++) if (opts[k].n !== opts[k - 1].n + 1) return null;
     const q = [];
     for (let i = opts[0].row - 1; i >= 0 && q.length < 8; i--) {
@@ -465,14 +494,34 @@
       if (/^[>❯]\s*$/.test(t)) break;
       q.unshift(t);
     }
+    // Antigravity puts what it wants to do above a blank line: "Requesting permission for:\n   node -e …"
+    for (let i = opts[0].row - 1, seen = 0; i >= 0 && seen < 10; i--, seen++) {
+      if (!/^\s*Requesting permission for:\s*$/i.test(lines[i])) continue;
+      const what = [];
+      for (let k = i + 1; k < opts[0].row && what.length < 4; k++) { const t = lines[k].trim(); if (!t) break; if (q.includes(t)) break; what.push(t); }
+      if (what.length) q.splice(1, 0, ...what);
+      break;
+    }
     const tail = [];
     for (let i = opts[opts.length - 1].row + 1; i < lines.length; i++) { const t = lines[i].trim(); if (t) tail.push(t); }
     return { options: opts, question: q, hint: tail.find((t) => /esc|enter|tab/i.test(t)) || '' };
   }
+  // the key-hint line under a menu: Claude "enter to confirm · esc to cancel", Antigravity "↑/↓ Navigate · enter Confirm"
+  const MENU_HINT = /enter to (confirm|select)|to navigate|navigate\s*·\s*enter\s+(confirm|select)/i;
+  // Antigravity's first-run setup (colour scheme, then Terms of Service and data sharing).
+  // Accepting terms is the person's own call, so the card only says what's asked and opens the Terminal.
+  function readSetup(lines) {
+    const all = lines.join('\n');
+    const hint = lines.some((l) => MENU_HINT.test(l) || /navigate\s*·\s*enter\s+toggle/i.test(l));
+    if (!hint) return null;
+    if (/Terms of Service\s*&\s*Data Use/i.test(all)) return { kind: 'setup', question: ['Antigravity needs you to accept its Terms', 'Read its Terms of Service, choose whether Google may use your interaction data (that box starts ticked), then press Done. Do it in the Terminal tab.'] };
+    if (/Welcome to Antigravity CLI/i.test(all) && /colou?r scheme/i.test(all)) return { kind: 'setup', question: ['Antigravity\u2019s first-run setup', 'It starts by asking for a colour scheme, then shows its Terms. Finish it once in the Terminal tab; after that, chats work here.'] };
+    return null;
+  }
   // Arrow-key menus without numbers ("❯ No, exit / Yes, I trust this folder / enter to confirm · esc to cancel")
   function readMenu(lines) {
     let hintRow = -1;
-    for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 8; i--) { if (!lines[i].trim()) continue; seen++; if (/enter to (confirm|select)|to navigate/i.test(lines[i])) { hintRow = i; break; } }
+    for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 8; i--) { if (!lines[i].trim()) continue; seen++; if (MENU_HINT.test(lines[i])) { hintRow = i; break; } }
     if (hintRow < 0) return null;
     const rows = [];
     for (let i = hintRow - 1; i >= 0; i--) {
@@ -492,7 +541,8 @@
     // Claude Code's folder trust question, in plain words
     if (q.some((t) => /trust/i.test(t)) && opts.some((o) => /trust/i.test(o.text))) {
       const path = q.find((t) => /^([a-z]:\\|\/|~)/i.test(t));
-      q.length = 0; q.push('Do you trust this folder?'); q.push((path ? path + ' · ' : '') + 'Claude Code will be able to read, edit and run files in it.');
+      const who = (window.smAgentLabel && window.smAgentLabel(document.documentElement.dataset.agent || 'claude')) || 'Claude';
+      q.length = 0; q.push('Do you trust this folder?'); q.push((path ? path + ' · ' : '') + (who === 'Claude' ? 'Claude Code' : who) + ' will be able to read, edit and run files in it.');
     }
     const hint = lines[hintRow].trim();
     return { kind: 'check', items: [], actions: opts.map((o, k) => ({ text: o.text, idx: k, cur: o.cur })), cursor: cur - a, question: q, hint, esc: (hint.match(/esc to ([a-z ]+)/i) || [])[1] || 'cancel' };
@@ -522,7 +572,12 @@
   function readStatus(entry) {
     const lines = screenLines(entry, 14);
     for (let i = lines.length - 1; i >= 0; i--) {
-      if (/esc to interrupt|esc to cancel/i.test(lines[i]) && !/enter to (confirm|select)|to navigate|space to/i.test(lines[i])) {
+      if (/esc to interrupt|esc to cancel/i.test(lines[i]) && !MENU_HINT.test(lines[i]) && !/space to/i.test(lines[i])) {
+        // Antigravity: "⣻  Running command... 2s" sits a few rows above its "esc to cancel" footer
+        for (let k = i - 1; k >= Math.max(0, i - 8); k--) {
+          const m = lines[k].match(/^\s*[\u2800-\u28ff]\s+(\S.*)$/);
+          if (m) return m[1].replace(/\s+/g, ' ').trim();
+        }
         return lines[i].replace(BOX, ' ').replace(/^[\s·✻✶✳✢*•◦⏺●]+/, '').replace(/\s+/g, ' ').trim();
       }
     }
@@ -535,7 +590,7 @@
     if (!terminals) return false;
     root = el('div', '');
     root.id = 'cl-chat';
-    root.innerHTML = '<div class="cc-scroll"><div class="cc-body"></div><div class="cc-live"><div class="cc-ask"></div><div class="cc-busy"></div><div class="cc-bg"></div></div></div><button class="cc-jump" title="Jump to the newest message">' + svg('<path d="M12 5v14M5 12l7 7 7-7"/>', 14, 2.6) + '</button>';
+    root.innerHTML = '<div class="cc-scroll"><div class="cc-body"></div><div class="cc-live"><div class="cc-todo"></div><div class="cc-ask"></div><div class="cc-busy"></div><div class="cc-bg"></div></div></div><button class="cc-jump" title="Jump to the newest message">' + svg('<path d="M12 5v14M5 12l7 7 7-7"/>', 14, 2.6) + '</button>';
     tabs = el('div', '');
     tabs.id = 'cl-chat-tabs';
     tabs.innerHTML = '<button data-v="chat">Chat</button><button data-v="terminal">Terminal</button>';
@@ -582,10 +637,13 @@
       const nv = e.target.closest('[data-nav]');
       if (nv && shownFor && lastCheck) {
         const d = +nv.dataset.nav - lastCheck.cursor;
-        send(shownFor, (d > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(d)) + nv.dataset.press);
+        // HTML turns the attribute's \r into \n; a real Enter is \r (Antigravity ignores \n)
+        const press = nv.dataset.press === '\n' ? '\r' : nv.dataset.press;
+        send(shownFor, (d > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(d)) + press);
         lastCheck = Object.assign({}, lastCheck, { cursor: +nv.dataset.nav });
         setTimeout(poll, 120); return;
       }
+      if (e.target.closest('[data-act="terminal"]')) { if (window.smSetMode) window.smSetMode('terminal'); return; }
       const opt = e.target.closest('[data-key]');
       if (opt && shownFor) { send(shownFor, opt.dataset.key); setTimeout(poll, 120); return; }
       const p = e.target.closest('[data-path]');
@@ -1012,7 +1070,24 @@
     if (!sp) busy.innerHTML = '<i></i><span>' + esc(words) + '</span><em>Esc to stop</em>';
     else if (sp.textContent !== words) sp.textContent = words;
   }
+  // The agent's step list (Claude's TodoWrite, Antigravity's update_steps): shown while unfinished.
+  let lastTodoSig = '';
+  function renderTodos(id) {
+    const box = root && root.querySelector('.cc-todo'); if (!box) return;
+    const st = store.get(id), list = (st && st.todos) || [];
+    const done = list.filter((t) => t.status === 'completed').length;
+    const show = list.length > 0 && done < list.length;
+    const sig = show ? JSON.stringify(list) : '';
+    if (sig === lastTodoSig) return;
+    lastTodoSig = sig;
+    if (!show) { box.innerHTML = ''; box.style.display = 'none'; return; }
+    box.style.display = '';
+    box.innerHTML = '<div class="cc-todo-h"><b>' + done + '/' + list.length + '</b> steps</div><ul>'
+      + list.map((t) => '<li class="' + (t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'now' : '') + '"><i></i><span>'
+        + esc(t.status === 'in_progress' && t.activeForm ? t.activeForm : t.content || '') + '</span></li>').join('') + '</ul>';
+  }
   function renderLive(entry, id) {
+    renderTodos(id);
     if (rewinding) { const b = root.querySelector('.cc-busy'); if (b) b.style.display = 'none'; return; }
     const ask = root.querySelector('.cc-ask'), busy = root.querySelector('.cc-busy');
     const prompt = readPrompt(entry);
@@ -1024,7 +1099,11 @@
         const title = prompt.question.length ? prompt.question[0] : 'Claude is asking';
         const rest = prompt.question.slice(1);
         ask.style.display = '';
-        if (prompt.kind === 'check') {
+        if (prompt.kind === 'setup') {
+          ask.innerHTML = '<div class="cc-ask-strip"><i></i>Needs you</div><div class="cc-ask-body"><div class="cc-ask-q">' + esc(prompt.question[0]) + '</div>'
+            + '<p class="cc-ask-sub">' + esc(prompt.question[1]) + '</p>'
+            + '<div class="cc-ask-a"><button class="cc-btn go" data-act="terminal"><span>Open Terminal</span></button></div></div>';
+        } else if (prompt.kind === 'check') {
           lastCheck = prompt;
           ask.innerHTML = '<div class="cc-ask-strip"><i></i>Needs you</div><div class="cc-ask-body"><div class="cc-ask-q">' + esc(title) + '</div>'
             + (rest.length ? '<p class="cc-ask-sub">' + esc(rest.join(' ')) + '</p>' : '')
@@ -1289,6 +1368,7 @@
     m.innerHTML = '<div class="p" title="' + esc(p) + '">' + esc(p) + '</div>'
       + (kind === 'dir'
         ? '<button data-c="ext">Open in File Explorer</button>'
+        : MEDIA(p) ? '<button data-c="play">Play</button><button data-c="ext">Open with default app</button><button data-c="reveal">Show in File Explorer</button>'
         : (window.rlOpenInEditor ? '<button data-c="edit">Open in editor</button>' : '') + '<button data-c="open">Open in preview</button><button data-c="ext">Open with default app</button><button data-c="reveal">Show in File Explorer</button>')
       + '<hr><button data-c="copy">Copy path</button>';
     document.body.appendChild(m);
@@ -1303,6 +1383,7 @@
       const b = e.target.closest('button'); if (!b) return;
       try {
         if (b.dataset.c === 'open') preview(p);
+        else if (b.dataset.c === 'play') playVideo(p);
         else if (b.dataset.c === 'edit') window.rlOpenInEditor(p);
         else if (b.dataset.c === 'reveal') { if (window.api.clReveal) window.api.clReveal(p); }
         else if (b.dataset.c === 'ext') Promise.resolve(window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p)).then((r) => { const tt = window.smToast || (() => {}); if (r && r.error) tt('Could not open: ' + r.error); else if (r && r.revealed) tt('Programs and scripts aren’t run from here; showing it in its folder instead'); });
@@ -1317,7 +1398,8 @@
     const t = e.target.closest && e.target.closest('[data-path], [data-file-path]');
     if (!t) return;
     const p = t.dataset.path || t.dataset.filePath;
-    if (!p || !/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(p)) return;
+    // relative paths only inside the chat, where they are Claude's own file links
+    if (!p || (!/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(p) && !t.closest('#cl-chat'))) return;
     e.preventDefault(); e.stopPropagation();
     pathMenu(p, e.clientX, e.clientY);
   }, true);

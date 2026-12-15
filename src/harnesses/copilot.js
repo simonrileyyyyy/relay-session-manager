@@ -27,8 +27,12 @@ function home() { return process.env.COPILOT_HOME || path.join(os.homedir(), '.c
 function sessionsRoot() { return path.join(home(), 'session-state'); }
 // Not a plain PATH check: VS Code puts a `copilot` shim on PATH that only says
 // the CLI isn't installed.
+/** A real chat folder, not just the lock files VS Code's Copilot extension also leaves there. */
+function hasChats() {
+  try { return fs.readdirSync(sessionsRoot()).some((n) => !n.startsWith('.')); } catch { return false; }
+}
 function available() {
-  if (fs.existsSync(sessionsRoot())) return true;
+  if (hasChats()) return true;
   if (process.platform === 'win32' && process.env.APPDATA && fs.existsSync(path.join(process.env.APPDATA, 'npm', 'copilot.cmd'))) return true;
   return process.platform !== 'win32' && io.onPath(['copilot']);
 }

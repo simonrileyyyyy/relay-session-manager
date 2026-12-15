@@ -80,8 +80,10 @@
   function createFileLinkProvider(terminal, { getSession, getContext = () => null, resolve, openFile, chooseFile, showTooltip = () => {}, hideTooltip = () => {} }) {
     const cache = new Map();
     let disposed = false;
+    let hovered = null;   // the link under the mouse, for the right-click menu
     return {
-      dispose() { disposed = true; cache.clear(); hideTooltip(); },
+      hoveredTarget: () => hovered,
+      dispose() { disposed = true; hovered = null; cache.clear(); hideTooltip(); },
       async provideLinks(y, callback) {
         if (disposed) { callback([]); return; }
         const context = logicalLine(terminal, y);
@@ -105,11 +107,12 @@
         callback(matches.flatMap((match, index) => {
           const target = targets?.[index];
           if (!target?.filePath && !target?.choices?.length) return [];
-          return [{ text: match.reference,
+          return [{ text: match.reference, filePath: target.filePath || target.choices[0].filePath,
             range: { start: context.positions[match.start].start, end: context.positions[match.end - 1].end },
-            activate: event => { hideTooltip(); return openTarget(target, event, { getSession, openFile, chooseFile }); },
-            hover: event => showTooltip(event, formatTarget(target)),
-            leave: hideTooltip,
+            // xterm activates on any button's release; only a left click opens (right-click shows the path menu)
+            activate: event => { if (event?.button) return; hideTooltip(); return openTarget(target, event, { getSession, openFile, chooseFile }); },
+            hover: event => { hovered = target; showTooltip(event, formatTarget(target)); },
+            leave: () => { hovered = null; hideTooltip(); },
             dispose: hideTooltip,
           }];
         }));
@@ -143,7 +146,7 @@
     const leave = () => { generation++; hovered = null; hideTooltip(); };
     return {
       async activate(_event, uri) {
-        if (disposed) return;
+        if (disposed || _event?.button) return;
         // Use the same target that was shown on hover, including its location.
         const targetPromise = hovered?.uri === uri ? hovered.promise : targetFor(uri);
         leave();
@@ -164,6 +167,8 @@
         else if (looksLikeFile(uri)) showTooltip(event, `File unavailable: ${uri}`);
       },
       leave,
+      // the hovered link's target once resolved (null for web links)
+      hoveredTarget: () => hovered?.promise || null,
       dispose() { disposed = true; leave(); cache.clear(); },
     };
   }

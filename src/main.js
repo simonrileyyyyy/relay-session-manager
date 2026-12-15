@@ -345,6 +345,8 @@ projects.init({
   isHarnessId: (id) => allHarnesses().some(h => h.id === id),
   plansDir: PLANS_DIR,
 });
+// Projects with an attached folder start their sessions in it (see projects.js).
+projects.migrateDefaultStart(!!dbModule.getSetting('migrated:defaultStart'), () => dbModule.setSetting('migrated:defaultStart', true));
 // An upgrade can change the working rules in the brief. Bring every project's
 // managed blocks up to date once at startup; unchanged files are not written.
 projects.syncAllProjectBriefs().catch(err => log.error('[projects] brief sync failed:', err?.message || String(err)));
@@ -870,69 +872,111 @@ function rlLineDelta(a, b) {
   return { added, removed };
 }
 function rlReadSmall(p) { try { const st = fs.statSync(p); if (!st.isFile() || st.size > 3 * 1024 * 1024) return null; return fs.readFileSync(p, 'utf8'); } catch { return null; } }
-function rlChanges(sessionId) {
+// The change list reads the session's transcript. Long sessions reach hundreds of MB, so it
+// only reads what was added since last time, in slices that let the app keep responding.
+function rlChangeLine(c, line) {
+  const pathx = require('path');
+  const abs = (p) => pathx.isAbsolute(p) && !/^[\\/](?![\\/])/.test(p) ? pathx.normalize(p) : pathx.resolve(c.cwd || process.cwd(), p);
+  const map = c.map;
+  if (line.includes('"file-history-snapshot"')) {
+    try {
+      const o = JSON.parse(line); const tb = o && o.snapshot && o.snapshot.trackedFileBackups;
+      if (tb) for (const [p, b] of Object.entries(tb)) { const k = abs(p); if (!map.has(k) || map.get(k).backup === undefined) map.set(k, { backup: b ? (b.backupFileName === undefined ? null : b.backupFileName) : null, version: b && b.version }); else { const cur = map.get(k); if (b && b.version && cur.version && b.version < cur.version) map.set(k, { backup: b.backupFileName, version: b.version }); } }
+    } catch {}
+  } else if (line.includes('"tool_use"') && /"name":"(Edit|Write|MultiEdit|NotebookEdit)"/.test(line)) {
+    try {
+      const o = JSON.parse(line); const ct = o && o.message && o.message.content;
+      if (Array.isArray(ct)) for (const b of ct) if (b && b.type === 'tool_use' && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name)) {
+        c.edits++;
+        const ip = b.input || {}; const f0 = ip.file_path || ip.notebook_path;
+        const ns = typeof ip.new_string === 'string' ? ip.new_string : (Array.isArray(ip.edits) && ip.edits.length && typeof ip.edits[ip.edits.length - 1].new_string === 'string' ? ip.edits[ip.edits.length - 1].new_string : (typeof ip.content === 'string' ? ip.content : ''));
+        if (f0) c.last = { path: abs(f0), n: c.edits, snip: (ns.split('\n').find((x) => x.trim().length > 2) || '').slice(0, 200) };
+        if (f0) { const k = abs(f0); if (!map.has(k)) { map.set(k, { backup: undefined }); c.firstUse.set(b.id, k); } }
+      }
+    } catch {}
+  } else if (c.firstUse.size && line.includes('"tool_result"') && line.includes('File created successfully')) {
+    try {
+      const o = JSON.parse(line); const ct = o && o.message && o.message.content;
+      if (Array.isArray(ct)) for (const b of ct) if (b && b.type === 'tool_result' && c.firstUse.has(b.tool_use_id)) { const txt = typeof b.content === 'string' ? b.content : JSON.stringify(b.content || ''); if (/File created successfully/.test(txt)) c.created.add(c.firstUse.get(b.tool_use_id)); }
+    } catch {}
+  }
+}
+async function rlChangeScan(sessionId, info) {
+  let st; try { st = fs.statSync(info.tp); } catch { return null; }
+  let c = rlChangeCache.get(sessionId);
+  if (!c || c.tp !== info.tp || st.size < c.offset) {
+    c = { tp: info.tp, cwd: info.cwd, offset: 0, carry: Buffer.alloc(0), map: new Map(), firstUse: new Map(), created: new Set(), edits: 0, last: null, fileRes: new Map(), busy: null };
+    rlChangeCache.set(sessionId, c);
+  }
+  if (c.busy) { await c.busy; return c; }
+  if (st.size === c.offset) return c;
+  c.busy = (async () => {
+    const SLICE = 4 * 1024 * 1024;
+    let fd; try { fd = fs.openSync(info.tp, 'r'); } catch { return; }
+    try {
+      while (c.offset < st.size) {
+        const len = Math.min(SLICE, st.size - c.offset), buf = Buffer.alloc(len);
+        const got = fs.readSync(fd, buf, 0, len, c.offset); if (got <= 0) break;
+        c.offset += got;
+        const all = c.carry.length ? Buffer.concat([c.carry, buf.subarray(0, got)]) : buf.subarray(0, got);
+        const nl = all.lastIndexOf(10);
+        if (nl < 0) { c.carry = Buffer.from(all); continue; }
+        c.carry = Buffer.from(all.subarray(nl + 1));
+        for (const line of all.subarray(0, nl).toString('utf8').split('\n')) if (line) rlChangeLine(c, line);
+        if (c.offset < st.size) await new Promise((r) => setImmediate(r));   // let the app breathe between slices
+      }
+    } finally { try { fs.closeSync(fd); } catch {} }
+  })();
+  try { await c.busy; } finally { c.busy = null; }
+  // Snapshot records are written a turn late; Claude Code names each backup after a hash of
+  // the file's path, so look the backup up directly for files the records don't cover yet.
+  let names = null;
+  for (const [k, m] of c.map) {
+    if (m.backup !== undefined) continue;
+    if (!names) { try { names = fs.readdirSync(info.hist); } catch { names = []; } }
+    const h = require('crypto').createHash('sha256').update(k).digest('hex').slice(0, 16) + '@v';
+    const vs = names.filter((n) => n.startsWith(h)).map((n) => +n.slice(h.length)).filter((v) => v > 0).sort((x, y) => x - y);
+    if (vs.length) m.backup = h + vs[0];
+    else if (c.created.has(k)) m.backup = null;
+  }
+  return c;
+}
+async function rlChanges(sessionId) {
   const pathx = require('path');
   const info = rlSessionInfo(sessionId); if (!info) return { files: [] };
   if (!info.tp) return { files: [], cwd: info.cwd };
-  let st; try { st = fs.statSync(info.tp); } catch { return { files: [], cwd: info.cwd }; }
-  const key = st.size + ':' + st.mtimeMs;
-  const hit = rlChangeCache.get(sessionId);
-  let map, last = null, edits = 0;
-  if (hit && hit.key === key) { map = hit.map; last = hit.last; }
-  else {
-    map = new Map();   // abs path -> { backup: name | null | undefined }
-    const firstUse = new Map(), created = new Set();   // first Edit/Write call per file; files Claude created
-    const abs = (p) => pathx.isAbsolute(p) && !/^[\\/](?![\\/])/.test(p) ? pathx.normalize(p) : pathx.resolve(info.cwd || process.cwd(), p);
-    const text = fs.readFileSync(info.tp, 'utf8');
-    for (const line of text.split('\n')) {
-      if (line.includes('"file-history-snapshot"')) {
-        try {
-          const o = JSON.parse(line); const tb = o && o.snapshot && o.snapshot.trackedFileBackups;
-          if (tb) for (const [p, b] of Object.entries(tb)) { const k = abs(p); if (!map.has(k) || map.get(k).backup === undefined) map.set(k, { backup: b ? (b.backupFileName === undefined ? null : b.backupFileName) : null, version: b && b.version }); else { const cur = map.get(k); if (b && b.version && cur.version && b.version < cur.version) map.set(k, { backup: b.backupFileName, version: b.version }); } }
-        } catch {}
-      } else if (line.includes('"tool_use"') && /"name":"(Edit|Write|MultiEdit|NotebookEdit)"/.test(line)) {
-        try {
-          const o = JSON.parse(line); const c = o && o.message && o.message.content;
-          if (Array.isArray(c)) for (const b of c) if (b && b.type === 'tool_use' && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name)) { edits++; { const ip = b.input || {}; const f0 = ip.file_path || ip.notebook_path; const ns = typeof ip.new_string === 'string' ? ip.new_string : (Array.isArray(ip.edits) && ip.edits.length && typeof ip.edits[ip.edits.length - 1].new_string === 'string' ? ip.edits[ip.edits.length - 1].new_string : (typeof ip.content === 'string' ? ip.content : '')); if (f0) last = { path: abs(f0), n: edits, snip: (ns.split('\n').find((x) => x.trim().length > 2) || '').slice(0, 200) }; } const fp = b.input && (b.input.file_path || b.input.notebook_path); if (fp) { const k = abs(fp); if (!map.has(k)) { map.set(k, { backup: undefined }); firstUse.set(b.id, k); } } }
-        } catch {}
-      } else if (firstUse.size && line.includes('"tool_result"') && line.includes('File created successfully')) {
-        try {
-          const o = JSON.parse(line); const c = o && o.message && o.message.content;
-          if (Array.isArray(c)) for (const b of c) if (b && b.type === 'tool_result' && firstUse.has(b.tool_use_id)) { const txt = typeof b.content === 'string' ? b.content : JSON.stringify(b.content || ''); if (/File created successfully/.test(txt)) created.add(firstUse.get(b.tool_use_id)); }
-        } catch {}
-      }
-    }
-    // Snapshot records are written a turn late; Claude Code names each backup after a hash of
-    // the file's path, so look the backup up directly for files the records don't cover yet.
-    let names = []; try { names = fs.readdirSync(info.hist); } catch {}
-    for (const [k, m] of map) {
-      if (m.backup !== undefined) continue;
-      const h = require('crypto').createHash('sha256').update(k).digest('hex').slice(0, 16) + '@v';
-      const vs = names.filter((n) => n.startsWith(h)).map((n) => +n.slice(h.length)).filter((v) => v > 0).sort((x, y) => x - y);
-      if (vs.length) m.backup = h + vs[0];
-      else if (created.has(k)) m.backup = null;
-    }
-    rlChangeCache.set(sessionId, { key, map, last });
-  }
+  const c = await rlChangeScan(sessionId, info); if (!c) return { files: [], cwd: info.cwd };
   const files = [];
-  for (const [p, m] of map) {
-    const exists = fs.existsSync(p);
-    if (m.backup === null && !exists) continue;   // created and then removed: nothing changed
-    const now = exists ? rlReadSmall(p) : '';
-    const orig = m.backup ? rlReadSmall(pathx.join(info.hist, m.backup)) : (m.backup === null ? '' : null);
-    const kind = m.backup === null ? 'new' : !exists ? 'deleted' : 'edited';
-    const d = orig != null && now != null ? rlLineDelta(orig, now) : null;
-    if (d && kind === 'edited' && !d.added && !d.removed) continue;   // changed and changed back
-    let rel = p; if (info.cwd) { const r = pathx.relative(info.cwd, p); if (r && !r.startsWith('..') && !pathx.isAbsolute(r)) rel = r; }
-    files.push({ path: p, rel, kind, canUndo: orig != null, added: d ? d.added : null, removed: d ? d.removed : null });
+  for (const [p, m] of c.map) {
+    // the line counts only change when the file (or its backup) does: reuse them otherwise
+    let fst = null; try { fst = fs.statSync(p); } catch {}
+    const fkey = (fst ? fst.size + ':' + fst.mtimeMs : 'x') + '|' + m.backup;
+    let res = c.fileRes.get(p);
+    if (!res || res.key !== fkey) {
+      const exists = !!fst;
+      let item = null;
+      if (!(m.backup === null && !exists)) {   // created and then removed: nothing changed
+        const now = exists ? rlReadSmall(p) : '';
+        const orig = m.backup ? rlReadSmall(pathx.join(info.hist, m.backup)) : (m.backup === null ? '' : null);
+        const kind = m.backup === null ? 'new' : !exists ? 'deleted' : 'edited';
+        const d = orig != null && now != null ? rlLineDelta(orig, now) : null;
+        if (!(d && kind === 'edited' && !d.added && !d.removed)) {   // changed and changed back
+          let rel = p; if (info.cwd) { const r = pathx.relative(info.cwd, p); if (r && !r.startsWith('..') && !pathx.isAbsolute(r)) rel = r; }
+          item = { path: p, rel, kind, canUndo: orig != null, added: d ? d.added : null, removed: d ? d.removed : null };
+        }
+      }
+      res = { key: fkey, item }; c.fileRes.set(p, res);
+    }
+    if (res.item) files.push(res.item);
   }
+  const last = c.last;
   files.sort((x, y) => x.rel.localeCompare(y.rel));
   return { files, cwd: info.cwd, last };   // last: the file Claude edited most recently (n counts edits, so a repeat on the same file is new too)
 }
-ipcMain.handle('rl-session-changes', (_e, sessionId) => { try { return rlChanges(String(sessionId)); } catch (e) { return { files: [], error: e.message }; } });
-ipcMain.handle('rl-change-original', (_e, sessionId, filePath) => {
+ipcMain.handle('rl-session-changes', async (_e, sessionId) => { try { return await rlChanges(String(sessionId)); } catch (e) { return { files: [], error: e.message }; } });
+ipcMain.handle('rl-change-original', async (_e, sessionId, filePath) => {
   try {
-    rlChanges(String(sessionId));
+    await rlChanges(String(sessionId));
     const hit = rlChangeCache.get(String(sessionId)); const m = hit && hit.map.get(require('path').normalize(String(filePath)));
     const info = rlSessionInfo(String(sessionId));
     if (!m || !info) return { error: 'not changed in this session' };
@@ -1091,7 +1135,7 @@ ipcMain.handle('rl-find-files', (_e, projectPath, query) => {
 ipcMain.handle('rl-change-undo', async (_e, sessionId, filePath) => {
   try {
     const { shell } = require('electron'); const pathx = require('path');
-    rlChanges(String(sessionId));
+    await rlChanges(String(sessionId));
     const hit = rlChangeCache.get(String(sessionId)); const p = pathx.normalize(String(filePath)); const m = hit && hit.map.get(p);
     const info = rlSessionInfo(String(sessionId));
     if (!m || !info) return { error: 'not changed in this session' };
@@ -1144,7 +1188,7 @@ function clSlim(o) { // keep only what the chat view draws; tool output and inpu
       if (b.type === 'text' && b.text) parts.push({ t: 'text', v: b.text });
       else if (b.type === 'tool_use') {
         const input = {};
-        for (const [k, v] of Object.entries(b.input || {})) input[k] = typeof v === 'string' ? cut(v, 4000) : (JSON.stringify(v) || '').length > 4000 ? '[…]' : v;
+        for (const [k, v] of Object.entries(b.input || {})) input[k] = typeof v === 'string' ? cut(v, 4000) : (JSON.stringify(v) || '').length > (b.name === 'TodoWrite' ? 20000 : 4000) ? '[…]' : v;
         parts.push({ t: 'tool', id: b.id, name: b.name, input });
       }
     }
@@ -2139,7 +2183,7 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
         sessionId, isNew: startFresh, options: sessionOptions,
       });
 
-      let claudeCmd = harness.binary;
+      let claudeCmd = harness.launchBinary ? harness.launchBinary() : harness.binary;
       if (cliArgs.length) claudeCmd += ' ' + quoteArgvForShell(shell, cliArgs);
 
       // customArgs is raw shell too, like preLaunchCmd below: the user's shell
@@ -2189,6 +2233,7 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
         ptyEnv.CLAUDE_CODE_SSE_PORT = String(mcpServer.port);
       }
 
+      log.info(`[launch] ${runtimeId}: ${claudeCmd}`);
       ptyProcess = pty.spawn(shell, shellArgs(shell, claudeCmd, shellExtraArgs), {
         name: 'xterm-256color',
         cols: 120,

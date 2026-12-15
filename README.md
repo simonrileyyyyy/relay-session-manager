@@ -64,6 +64,7 @@ Relay lists only the agents installed on your PC.
 |---|---|
 | Claude Code | Full support |
 | OpenAI Codex CLI | Supported and tested |
+| Google Antigravity CLI (`agy`) | Supported: chats, the chat view and resuming tested |
 | Gemini CLI, OpenCode, GitHub Copilot CLI, Cursor CLI, Amp, Kiro CLI | Built from each tool's documentation, **not yet tested** — please open an issue if something doesn't show or start correctly |
 
 Claude-only features (model/effort/mode switches, Rewind, Remote Control) are hidden in other agents' chats.

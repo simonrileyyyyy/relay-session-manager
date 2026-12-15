@@ -446,14 +446,14 @@ test('defaultCwd is validated, and detaching a folder resets cwds that pointed i
     const repo = tmpDir('relay-repo-');
     try {
       const { project } = await projects.createProject({ name: 'Feature', folders: [{ path: repo }] });
-      assert.equal(project.defaultCwd, null, 'sessions start in the project folder by default');
+      assert.equal(project.defaultCwd, path.resolve(repo), 'sessions start in the attached folder, where the work is saved');
       assert.match(projects.updateProject(project.id, { defaultCwd: os.tmpdir() }).error, /inside/);
       assert.equal(projects.updateProject(project.id, { defaultCwd: path.resolve(repo) }).project.defaultCwd, path.resolve(repo));
       assert.equal(projects.updateProject(project.id, { defaultCwd: '' }).project.defaultCwd, null);
       projects.updateProject(project.id, { defaultCwd: path.resolve(repo) });
       const { track } = projects.createTrack(project.id, { name: 'Build', cwd: path.resolve(repo) });
       const after = (await projects.detachFolder(project.id, path.resolve(repo))).project;
-      assert.equal(after.defaultCwd, null, 'project default falls back to the project folder');
+      assert.equal(after.defaultCwd, null, 'with no folder left, the project folder');
       assert.equal(after.tracks.find(x => x.id === track.id).cwd, null, 'track falls back too');
     } finally { rm(repo); }
   } finally { t.cleanup(); }

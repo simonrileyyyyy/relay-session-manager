@@ -28,6 +28,7 @@
 //   titleIndexPath()           optional external title-index path
 //   readSessionTitles()        optional Map<sessionId, title> from that index
 //   buildLaunchArgs({ sessionId, isNew, options }) → argv after the binary
+//   launchBinary()             optional: the program to type instead of `binary`
 
 const claude = require('./claude');
 const codex = require('./codex');
@@ -37,8 +38,9 @@ const amp = require('./amp');
 const kiro = require('./kiro');
 const cursor = require('./cursor');
 const copilot = require('./copilot');
+const antigravity = require('./antigravity');
 
-const HARNESSES = { [claude.id]: claude, [codex.id]: codex, [gemini.id]: gemini, [opencode.id]: opencode, [amp.id]: amp, [kiro.id]: kiro, [cursor.id]: cursor, [copilot.id]: copilot };
+const HARNESSES = { [claude.id]: claude, [codex.id]: codex, [gemini.id]: gemini, [opencode.id]: opencode, [amp.id]: amp, [kiro.id]: kiro, [cursor.id]: cursor, [copilot.id]: copilot, [antigravity.id]: antigravity };
 
 const DEFAULT_HARNESS = claude.id;
 

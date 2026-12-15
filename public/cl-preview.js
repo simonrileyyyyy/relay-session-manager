@@ -868,6 +868,7 @@
             thumbs.set(key, element);
           }
           element._clTarget = want.target;
+          element.dataset.path = want.target.filePath;   // right-click: Play / Show in File Explorer / Copy path
           element._clUrl = want.url;
           element.title = want.target.filePath;
           element._clVideo = !!want.video;
@@ -957,6 +958,7 @@
           return [{
             text: m.reference,
             range: { start: context.positions[m.start].start, end: context.positions[m.end - 1].end },
+            filePath: target.filePath,
             activate: () => { hide(); return options.openFile(options.getSession().sessionId, target.filePath, target); },
             hover: (event) => options.showTooltip && options.showTooltip(event, TFL.formatTarget ? TFL.formatTarget(target) : target.filePath),
             leave: hide,
@@ -996,6 +998,7 @@
           links.push({
             text: option.path,
             range: { start: option.start, end: option.end },
+            filePath: target.filePath,
             activate: () => { hide(); return options.openFile(options.getSession().sessionId, target.filePath, target); },
             hover: (event) => options.showTooltip && options.showTooltip(event, TFL.formatTarget ? TFL.formatTarget(target) : target.filePath),
             leave: hide,
@@ -1005,14 +1008,24 @@
         return links;
       }
 
+      // Every link: only a left click opens it (xterm activates on any button's
+      // release), and the one under the mouse is kept for the right-click menu.
+      let hovered = null;
+      const guard = (link) => ({
+        ...link,
+        activate: (event, text) => { if (event && event.button) return; return link.activate(event, text); },
+        hover: (event, text) => { hovered = link; return link.hover && link.hover(event, text); },
+        leave: (event, text) => { if (hovered === link) hovered = null; return link.leave && link.leave(event, text); },
+      });
       return {
-        dispose() { disposed = true; cache.clear(); if (inline) inline.dispose(); base.dispose(); },
+        hoveredTarget: () => (hovered && hovered.filePath ? { filePath: hovered.filePath } : null),
+        dispose() { disposed = true; hovered = null; cache.clear(); if (inline) inline.dispose(); base.dispose(); },
         provideLinks(y, callback) {
           base.provideLinks(y, async (links) => {
             let extra = [];
             try { if (!disposed) extra = await relativeLinks(y); } catch { extra = []; }
             try { if (!disposed) extra = extra.concat(await spacedLinks(y)); } catch {}
-            callback([...(links || []), ...extra]);
+            callback([...(links || []), ...extra].map(guard));
           });
         },
       };

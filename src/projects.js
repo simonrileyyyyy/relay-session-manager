@@ -647,6 +647,7 @@ async function createProject(spec) {
     if (result.error) errors.push(`${f.path}: ${result.error}`);
   }
 
+  defaultStartToFirstFolder(row.id);
   log.info?.(`[projects] created "${name}" at ${root}`);
   refreshPlanWatchers();
   notifyRendererProjectsChanged();
@@ -732,6 +733,7 @@ async function attachFolder(id, spec) {
   const sortOrder = existing.reduce((max, f) => Math.max(max, f.sortOrder || 0), -1) + 1;
   db.upsertProjectFolder({ projectId: id, path: normalized.path, mode: 'in-place', sortOrder });
   db.updateProject(id, { modified: new Date().toISOString() });
+  defaultStartToFirstFolder(id);
   await syncProjectBrief(id);
   notifyRendererProjectsChanged();
   return { ok: true, project: loadProjectNode(id) };
@@ -864,6 +866,7 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
 
   const sortOrder = existing.reduce((max, f) => Math.max(max, f.sortOrder || 0), -1) + 1;
   db.upsertProjectFolder({ projectId: project.id, path: target, mode: 'worktree', sourcePath: source, branch, sortOrder });
+  defaultStartToFirstFolder(project.id);
   db.updateProject(project.id, { modified: new Date().toISOString() });
   await syncProjectBrief(project.id);
   log.info?.(`[projects] worktree ${target} on ${branch} from ${source}`);
@@ -896,6 +899,7 @@ async function detachFolder(id, folderPath, opts = {}) {
   // to the project folder rather than a place the project no longer works in.
   if (row.defaultCwd && isInside(realOrResolved(row.defaultCwd), realOrResolved(folderPath))) {
     db.updateProject(id, { defaultCwd: null });
+    defaultStartToFirstFolder(id);   // the next attached folder, if any
   }
   for (const track of db.listTracks(id)) {
     if (track.cwd && isInside(realOrResolved(track.cwd), realOrResolved(folderPath))) db.updateTrack(track.id, { cwd: null });
@@ -904,6 +908,27 @@ async function detachFolder(id, folderPath, opts = {}) {
   await syncProjectBrief(id);
   notifyRendererProjectsChanged();
   return { ok: true, project: loadProjectNode(id), worktreeRemoved };
+}
+
+// --- Where sessions start by default ---
+//
+// A project's own folder (~/Relay/<slug>) only holds the brief, plan and
+// todos. When the user attaches their real folder, sessions must start THERE:
+// the agent saves its output relative to its cwd, so starting in the project
+// folder put every new file under ~/Relay instead of where the user works.
+// The project folder still reaches the session as an extra directory.
+function defaultStartToFirstFolder(id) {
+  const row = db.getProject(id);
+  if (!row || row.defaultCwd) return;
+  const first = db.listProjectFolders(id)[0];
+  if (first?.path) db.updateProject(id, { defaultCwd: first.path });
+}
+
+/** Once: projects made before this rule get the same default. */
+function migrateDefaultStart(done, markDone) {
+  if (done) return;
+  try { for (const p of db.listProjects()) defaultStartToFirstFolder(p.id); markDone(); }
+  catch (err) { log.error?.('[projects] default start migration failed', err); }
 }
 
 // --- Launch context ---
@@ -1410,7 +1435,7 @@ module.exports = {
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
   folderGitStatus, folderGitInfo,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
-  launchContext, mergeAddDirs,
+  launchContext, mergeAddDirs, migrateDefaultStart,
   PROJECT_FILES, ADDED_FILES_DIR,
   readProjectPlan, setPlanItem, appendPlanItem, writePlanFile, recordPlanLink, adoptPlan,
   initPlanWatch, refreshPlanWatchers, stopPlanWatchers,

@@ -7,6 +7,8 @@ const path = require('path');
 const sessionCache = require('../src/session-cache');
 const { getFolderIndexMtimeMs } = require('../src/folder-index-state');
 
+// keep the machine's real Antigravity chats out of these indexing tests
+process.env.RELAY_AGY_HOME = require('path').join(require('os').tmpdir(), 'relay-no-agy-' + process.pid);
 // Minimal valid session transcript: one line carries `cwd` (for deriveProjectPath)
 // and a user message (so readSessionFile yields a non-null session).
 function writeSession(folderPath, cwd) {

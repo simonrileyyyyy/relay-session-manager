@@ -646,6 +646,7 @@
     md(box, next, { childrenOnly: true, onBeforeElUpdated: (a, b) => !a.isEqualNode(b), getNodeKey: (n) => (n.nodeType === 1 && (n.dataset.pid || n.dataset.key)) || n.id || undefined });
   }
   let sessionDrag = false;
+  const sideOrder = new Map();   // sessionId -> the time used for its place in the sidebar
   function renderList(force) {
     if (sessionDrag) return;   // redrawing mid-drag would pull the row out from under the pointer
     const list = $('sm-list'); if (!list || renaming) return;
@@ -656,7 +657,10 @@
     const sig = JSON.stringify([q, active, prefs.closed, prefs.expanded, prefs.moved, rows.map((x) => [x.s.sessionId, titleOf(x.s), x.s.modified, x.s.starred, stateOf(x.s.sessionId)]), Math.floor(Date.now() / 60000)]);
     if (!force && sig === listSig) return;
     listSig = sig;
-    const byTime = (a, b) => (Date.parse(b.s.modified || b.s.created) || 0) - (Date.parse(a.s.modified || a.s.created) || 0);
+    // Order is fixed when a session is first seen (newest first at start-up, new sessions on top);
+    // activity afterwards doesn't move rows or folders around.
+    const frozenAt = (s) => { let t = sideOrder.get(s.sessionId); if (t === undefined) { t = Date.parse(s.modified || s.created) || 0; sideOrder.set(s.sessionId, t); } return t; };
+    const byTime = (a, b) => frozenAt(b.s) - frozenAt(a.s);
     const shown = rows.filter(match).sort(byTime);
     const used = new Set();
     let html = '';
@@ -728,6 +732,7 @@
     cursor: '<path d="M5 3.5 19 11l-6.2 1.6L10 19z" fill="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
     copilot: '<circle cx="8" cy="12" r="3.6" stroke-width="2"/><circle cx="16" cy="12" r="3.6" stroke-width="2"/><path d="M11.6 12h.8M4.4 12H3M21 12h-1.4" stroke-width="2" stroke-linecap="round"/>',
     amp: '<path d="M13.5 2.5 5 13.5h6l-1 8 9-11.5h-6z" fill="currentColor" stroke="none"/>',
+    antigravity: '<path d="M4 19.5 12 4l8 15.5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.6 14.2h6.8" stroke-width="2.2" stroke-linecap="round"/>',
     kiro: '<path d="M6 20.5V10a6 6 0 0 1 12 0v10.5l-2.4-1.8-2.4 1.8-1.2-.9-1.2.9-2.4-1.8z" stroke-width="2" stroke-linejoin="round"/><path d="M10 10.5h.01M14 10.5h.01" stroke-width="2.6" stroke-linecap="round"/>',
   };
   const agentIcons = () => { try { return JSON.parse(localStorage.smUi || '{}').icons === 'agent'; } catch { return false; } };
@@ -737,7 +742,7 @@
     if (!svg) return '<span class="sm-dia ' + st + '"></span>';
     return '<span class="sm-ag ' + st + '" title="' + esc(agentLabel(rt || 'claude')) + '"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" aria-hidden="true">' + svg + '</svg></span>';
   }
-  const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', copilot: 'Copilot', amp: 'Amp', kiro: 'Kiro' };
+  const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', copilot: 'Copilot', amp: 'Amp', kiro: 'Kiro', antigravity: 'Antigravity' };
   function agentLabel(id) { return (agentsCache && (agentsCache.find((h) => h.id === id) || {}).label) || AGENT_NAMES[id] || id; }
   async function agentsOn() {
     try { agentsCache = await window.api.getHarnesses(); } catch { agentsCache = agentsCache || []; }
@@ -1000,7 +1005,7 @@
     if (box && box.dataset.sig === sig) return;
     if (!box) { box = document.createElement('div'); box.id = 'sm-stopped'; const host = $('terminals'); if (!host) return; host.appendChild(box); }
     box.dataset.sig = sig;
-    const why = entry.exitInfo.error ? 'It could not start.' : 'Claude exited on its own' + (entry.exitInfo.reason ? ' (' + entry.exitInfo.reason + ')' : '') + '.';
+    const why = entry.exitInfo.error ? 'It could not start.' : agentLabel(document.documentElement.dataset.agent || 'claude') + ' exited on its own' + (entry.exitInfo.reason ? ' (' + entry.exitInfo.reason + ')' : '') + '.';
     const detail = (entry.exitInfo.error ? [entry.exitInfo.error] : out.slice(-4)).join('\n');
     // A normal stop keeps the conversation readable: a slim bar where the message box was.
     // its folder was moved or deleted: resuming can't work, so keep the chat readable and offer to archive it
@@ -1080,6 +1085,7 @@
     rb.classList.toggle('on', rc === true);
     rb.title = rc ? 'Remote Control is on: continue this session from your phone or claude.ai. Click to turn off.' : 'Remote Control is off. Click to turn on.';
   }
+  window.smSetMode = (v) => setMode(v);
   function setMode(v) {
     const b = document.querySelector('#cl-chat-tabs button[data-v="' + v + '"]');
     if (b) b.click(); else { const id = g('activeSessionId'); if (id) { if (v === 'terminal') localStorage.setItem('clChatMode:' + id, 'terminal'); else localStorage.removeItem('clChatMode:' + id); } }

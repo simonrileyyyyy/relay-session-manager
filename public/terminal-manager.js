@@ -454,7 +454,7 @@ function createTerminalEntry(session) {
     },
     showTooltip: linkTooltip.show,
     hideTooltip: linkTooltip.hide,
-    openFile: (...args) => openFileInPanel(...args),
+    openFile: (...args) => (window.rlPlayVideo && /\.(mp4|m4v|webm|mov|mkv|ogv|mp3|wav|m4a|aac|flac|ogg|oga|opus|weba)$/i.test(String(args[1] || '')) ? window.rlPlayVideo(args[1]) : openFileInPanel(...args)),
     openExternal: uri => window.api.openExternal(uri),
   };
   // Read the entry at click time: Codex replaces a provisional session ID
@@ -585,6 +585,16 @@ function createTerminalEntry(session) {
     getSession: () => entry.session, ...linkActions,
   });
   const fileLinkRegistration = terminal.registerLinkProvider(fileLinks);
+  // Right-click on a file link: the same Open / Show in folder / Copy path menu as the chat.
+  const onLinkContext = async (event) => {
+    let target = fileLinks.hoveredTarget();
+    if (!target) { const pending = linkHandler.hoveredTarget(); if (pending) { event.preventDefault(); event.stopPropagation(); target = await pending.catch(() => null); if (!target?.filePath) return; } }
+    const filePath = target?.filePath || target?.choices?.[0]?.filePath;
+    if (!filePath) return;
+    event.preventDefault(); event.stopPropagation(); linkTooltip.hide();
+    window.dispatchEvent(new CustomEvent('cl-path-menu', { detail: { path: filePath, x: event.clientX, y: event.clientY } }));
+  };
+  container.addEventListener('contextmenu', onLinkContext, true);
   const linkScroll = terminal.onScroll(linkHandler.leave);
   const linkResize = terminal.onResize(linkHandler.leave);
   container.addEventListener('mouseleave', linkHandler.leave);
@@ -594,6 +604,7 @@ function createTerminalEntry(session) {
     activate() {},
     dispose() {
       fileLinks.dispose(); fileLinkRegistration.dispose(); cwdRegistration.dispose();
+      container.removeEventListener('contextmenu', onLinkContext, true);
       linkScroll.dispose(); linkResize.dispose();
       container.removeEventListener('mouseleave', linkHandler.leave);
       container.removeEventListener('wheel', linkHandler.leave);

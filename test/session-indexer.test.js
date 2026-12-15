@@ -5,6 +5,8 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+// keep the machine's real Antigravity chats out of these indexing tests
+process.env.RELAY_AGY_HOME = require('path').join(require('os').tmpdir(), 'relay-no-agy-' + process.pid);
 test('one indexing worker commits searchable results, queues changes, and keeps the caller responsive', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-index-worker-'));
   try {

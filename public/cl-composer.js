@@ -156,11 +156,36 @@
       for (let r = b.baseY; r < b.baseY + t.rows && r < b.length; r++) lines.push(b.getLine(r).translateToString(true));
       const tail = lines.filter((x) => x.trim()).slice(-10).join('\n');
       if (/session exited|didn't start because/i.test(tail)) return 'gone';
-      if (/enter to (confirm|select)|to navigate|space to (select|toggle)|\b1[.)]\s+(yes|no|allow)/i.test(tail)) return 'asking';
+      if (/enter to (confirm|select)|to navigate|navigate\s*·\s*enter|space to (select|toggle)|enter\s+toggle|\b1[.)]\s+(yes|no|allow)/i.test(tail)) return 'asking';
       if (!lines.some((x) => /─{8,}/.test(x))) return 'starting';
       return 'ready';
     } catch { return 'ready'; }
   }
+  // What's typed in the agent's own input box: the lines between the last two rules (────).
+  function inputText(entry) {
+    try {
+      const t = entry.terminal, b = t.buffer.active, lines = [];
+      for (let r = b.baseY; r < b.baseY + t.rows && r < b.length; r++) lines.push(b.getLine(r).translateToString(true));
+      const rules = []; lines.forEach((x, i) => { if (/^\s*[─━]{8,}\s*$/.test(x)) rules.push(i); });
+      if (rules.length < 2) return '';
+      const a = rules[rules.length - 2], z = rules[rules.length - 1];
+      return lines.slice(a + 1, z).map((x) => x.replace(/^\s*[❯>›]\s?/, '').trim()).join(' ').replace(/\s+/g, ' ').trim();
+    } catch { return ''; }
+  }
+  // Sometimes Enter lands while the agent is still taking in the text (a long paste, a picture
+  // being attached) and is swallowed: the message then sits unsent in its input box. Look, and
+  // press Enter again, but only when nothing is being asked (Enter would pick an answer).
+  function confirmSent(id, probe, tries = 3) {
+    setTimeout(() => {
+      const g = globals(); const entry = g && g.sessions ? g.sessions.get(id) : null;
+      if (!entry || screenState(entry) !== 'ready') return;
+      const now = inputText(entry);
+      if (!now || !(now.includes(probe) || /\[(Pasted text|Image)/.test(now))) return;
+      send(id, '\r');
+      if (tries > 1) confirmSent(id, probe, tries - 1);
+    }, 1100);
+  }
+  window.clConfirmSent = (id, probe) => confirmSent(id, probe);   // used by tests
   function whenReady(id, max = 120000) {
     return new Promise((done) => {
       const t0 = Date.now(); let seen = 0;
@@ -206,7 +231,8 @@
         try { window.dispatchEvent(new CustomEvent('cl-unsent', { detail: { id } })); } catch {}
         return;
       }
-      return new Promise((done) => { steps.forEach((step, i) => setTimeout(step, i * gap)); setTimeout(done, steps.length * gap + 60); });
+      const probe = (body.split('\n')[0] || '').replace(/\s+/g, ' ').trim().slice(0, 24) || (files[0] ? files[0].name : '');
+      return new Promise((done) => { steps.forEach((step, i) => setTimeout(step, i * gap)); setTimeout(() => { if (probe) confirmSent(id, probe); done(); }, steps.length * gap + 60); });
     });
     sendQueue.set(here.id, run);
     run.then(() => { if (sendQueue.get(here.id) === run) sendQueue.delete(here.id); });
