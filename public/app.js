@@ -311,6 +311,7 @@ window.api.onSessionDetected((tempId, realId) => {
   entry.session.sessionId = realId;
   if (activeSessionId === tempId) setActiveSession(realId);
   rekeySessionActivity(tempId, realId);
+  sendPtySize(entry);   // the process knows this session by its real id now
   rekeyTerminalHistory(tempId, realId);
   if (typeof rekeyProjectSessionState === 'function') rekeyProjectSessionState(tempId, realId);
 
@@ -353,6 +354,7 @@ window.api.onSessionForked((oldId, newId) => {
   entry.session.sessionId = newId;
   if (activeSessionId === oldId) setActiveSession(newId);
   rekeySessionActivity(oldId, newId);
+  sendPtySize(entry);   // the process knows this session by its real id now
   rekeyTerminalHistory(oldId, newId);
   if (typeof rekeyProjectSessionState === 'function') rekeyProjectSessionState(oldId, newId);
 
@@ -1049,6 +1051,7 @@ async function launchNewSession(project, sessionOptions) {
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
+  entry.ptyReady = true; sendPtySize(entry);
 
   showSession(sessionId);
   pollActiveSessions();
@@ -1142,6 +1145,7 @@ async function openSession(session, customOptions) {
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
+  entry.ptyReady = true; sendPtySize(entry);
 
   // Relaunching a session that had died clears the dead marker on its pending entry
   const pending = pendingSessions.get(sessionId);

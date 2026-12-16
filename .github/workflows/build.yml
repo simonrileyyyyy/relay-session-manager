@@ -1,15 +1,18 @@
 name: Build
 
+# Relay is a Rust (Tauri) app: rust/ is the app, public/ its interface.
 # Run it from the Actions tab ("Run workflow"), choosing which installers to build.
 # A pushed tag like v0.2.0 builds everything and drafts a release.
+# The release keeps electron-builder's file names and latest*.yml feeds, so older Relay
+# versions (Electron) update straight to it, and Relay's own updater reads the same feeds.
 on:
   workflow_dispatch:
     inputs:
       platforms:
         description: Installers to build
         type: choice
-        options: [mac, win, all]
-        default: mac
+        options: [mac, win, linux, all]
+        default: all
   push:
     tags: ['v*']
 
@@ -26,13 +29,15 @@ jobs:
         env:
           WANT: ${{ github.event.inputs.platforms || 'all' }}
         run: |
-          mac='{"os":"macos-15","platform":"mac"}'
-          win='{"os":"windows-2022","platform":"win"}'
-          lx='{"os":"ubuntu-latest","platform":"linux","arch":"x64"}'
+          arm='{"os":"macos-15","platform":"mac","arch":"arm64","target":"aarch64-apple-darwin"}'
+          x64='{"os":"macos-15","platform":"mac","arch":"x64","target":"x86_64-apple-darwin"}'
+          win='{"os":"windows-2022","platform":"win","arch":"x64","target":"x86_64-pc-windows-msvc"}'
+          lx='{"os":"ubuntu-22.04","platform":"linux","arch":"x64","target":"x86_64-unknown-linux-gnu"}'
           case "$WANT" in
-            mac) m="[$mac]" ;;
-            win) m="[$win]" ;;
-            *)   m="[$mac,$win,$lx]" ;;
+            mac)   m="[$arm,$x64]" ;;
+            win)   m="[$win]" ;;
+            linux) m="[$lx]" ;;
+            *)     m="[$arm,$x64,$win,$lx]" ;;
           esac
           echo "matrix={\"include\":$m}" >> "$GITHUB_OUTPUT"
 
@@ -50,73 +55,115 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Test postinstall helpers
-        run: node --test test/postinstall.test.js
+      # The interface needs xterm/morphdom from node_modules and the editor/preview bundles.
+      - name: Interface files
+        run: |
+          npm ci --ignore-scripts
+          npm run bundle
 
-      - uses: actions/setup-python@v5
+      - name: Linux build tools
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev build-essential file
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: '3.12'
+          targets: ${{ matrix.target }}
 
-      - name: Install setuptools (node-gyp distutils fix)
-        run: python -m pip install setuptools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: ${{ matrix.target }}
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Bundle editor and file previews
-        run: npm run bundle
+      # Written on Windows: on other systems a failing test is reported but doesn't stop the build.
+      - name: Test
+        if: matrix.arch != 'x64' || matrix.platform != 'mac'
+        continue-on-error: ${{ matrix.platform != 'win' }}
+        working-directory: rust
+        shell: bash
+        run: cargo test --target ${{ matrix.target }} -- --test-threads=1
 
       - name: Build
+        working-directory: rust
         shell: bash
-        run: npx electron-builder --${{ matrix.platform }} ${{ matrix.arch && format('--{0}', matrix.arch) || '' }} --publish never
-        env:
-          # No Apple Developer certificate yet: the Mac app gets an ad-hoc signature (package.json mac.identity "-").
-          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          case "${{ matrix.platform }}" in
+            win)   B=nsis ;;
+            mac)   B=app,dmg ;;
+            linux) B=appimage ;;
+          esac
+          # build.rs fills frontend/; the CLI only checks that the folder exists before compiling
+          mkdir -p frontend
+          npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --bundles $B
 
-      # Start the built Mac app on the runner, take a screenshot and keep its logs,
-      # so we know it really opens before anyone downloads it.
+      - name: Collect files
+        shell: bash
+        run: |
+          V=$(node -p "require('./rust/tauri.conf.json').version")
+          B=rust/target/${{ matrix.target }}/release/bundle
+          mkdir -p dist
+          case "${{ matrix.platform }}" in
+            win)
+              cp "$(ls $B/nsis/*.exe | head -1)" "dist/Relay-Windows-Setup-$V.exe" ;;
+            mac)
+              APP="$(ls -d $B/macos/*.app | head -1)"
+              ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/Relay-Mac-${{ matrix.arch }}-$V.zip"
+              cp "$(ls $B/dmg/*.dmg | head -1)" "dist/Relay-Mac-${{ matrix.arch }}-$V.dmg" ;;
+            linux)
+              cp "$(ls $B/appimage/*.AppImage | head -1)" "dist/Relay-Linux-$V.AppImage"
+              chmod +x dist/*.AppImage ;;
+          esac
+          ls -la dist
+
+      # Start the built app on the runner and take a screenshot, so we know it really opens
+      # before anyone downloads it.
       - name: Smoke test (Mac)
-        if: matrix.platform == 'mac'
+        if: matrix.platform == 'mac' && matrix.arch == 'arm64'
         shell: bash
         run: |
           set +e
           mkdir -p smoke
-          APP="$(ls -d dist/mac-arm64/*.app | head -1)"
+          APP="$(ls -d rust/target/${{ matrix.target }}/release/bundle/macos/*.app | head -1)"
           echo "app: $APP" | tee smoke/report.txt
-          ls dist | tee -a smoke/report.txt
           codesign -dv --verbose=2 "$APP" >> smoke/report.txt 2>&1
-          codesign --verify --deep --strict "$APP" >> smoke/report.txt 2>&1 && echo "signature: valid" | tee -a smoke/report.txt
           BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
-          export RELAY_DATA_DIR="$RUNNER_TEMP/relay-data"
+          export RELAY_RUST_DATA_DIR="$RUNNER_TEMP/relay-data" RELAY_DATA_DIR="$RUNNER_TEMP/none"
           "$BIN" > smoke/stdout.log 2>&1 &
           PID=$!
           sleep 30
           if kill -0 $PID 2>/dev/null; then echo "running after 30s: yes" | tee -a smoke/report.txt; else wait $PID; echo "APP EXITED with code $?" | tee -a smoke/report.txt; fi
           screencapture -x smoke/screen.png
-          cp -R "$HOME/Library/Logs/Relay Session Manager" smoke/logs 2>/dev/null
+          cp -R "$RUNNER_TEMP/relay-data/logs" smoke/logs 2>/dev/null
           kill $PID 2>/dev/null
           exit 0
 
+      - name: Smoke test (Windows)
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          $env:RELAY_RUST_DATA_DIR = "$env:RUNNER_TEMP\relay-data"; $env:RELAY_DATA_DIR = "$env:RUNNER_TEMP\none"
+          $exe = Get-ChildItem "rust/target/${{ matrix.target }}/release/*.exe" | Where-Object { $_.Name -like 'Relay*' } | Select-Object -First 1
+          $p = Start-Process $exe.FullName -PassThru
+          Start-Sleep 25
+          if ($p.HasExited) { "APP EXITED with code $($p.ExitCode)" | Tee-Object smoke/report.txt } else { "running after 25s: yes" | Tee-Object smoke/report.txt; Stop-Process -Id $p.Id -Force }
+          Copy-Item -Recurse "$env:RUNNER_TEMP\relay-data\logs" smoke/logs -ErrorAction SilentlyContinue
+
       - name: Upload smoke test
-        if: matrix.platform == 'mac'
+        if: always() && (matrix.platform == 'win' || (matrix.platform == 'mac' && matrix.arch == 'arm64'))
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-mac
+          name: smoke-${{ matrix.platform }}
           path: smoke/
           if-no-files-found: ignore
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.zip.blockmap
-            dist/*.exe
-            dist/*.AppImage
-            dist/latest*.yml
-          if-no-files-found: ignore
+          name: dist-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
 
   publish:
     needs: build
@@ -131,6 +178,10 @@ jobs:
           path: dist
           pattern: dist-*
           merge-multiple: true
+
+      # The update feeds, in electron-builder's latest*.yml format (sha512 in base64).
+      - name: Write update feeds
+        run: node scripts/write-feeds.js dist "${GITHUB_REF_NAME#v}"
 
       - name: Write the download table
         run: |

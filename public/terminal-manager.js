@@ -183,6 +183,19 @@ function safeFit(entry) {
   }
 }
 
+// Tell the process the terminal's real size. xterm only reports a size when it changes, and a
+// terminal is often fitted before its process exists (or while a new session still has its
+// temporary id), when that report has nowhere to go. The process then stays at its start size
+// (120x30) and draws a short screen with empty space below it. Called once the process is
+// running, after a session gets its real id, and whenever a fit leaves the size unsent.
+function sendPtySize(entry) {
+  if (!entry || entry.closed || !entry.terminal) return;
+  const { cols, rows } = entry.terminal;
+  if (!cols || !rows) return;
+  entry.sentSize = cols + 'x' + rows;
+  window.api.resizeTerminal(entry.session.sessionId, cols, rows);
+}
+
 // Fit a terminal that just became visible (from display:none or reparent).
 // Defers to requestAnimationFrame so the container has dimensions.
 function fitAndScroll(entry) {
@@ -193,6 +206,7 @@ function fitAndScroll(entry) {
     if (!entry.element?.isConnected) return;
     try {
       safeFit(entry);
+      if (entry.ptyReady && entry.sentSize !== entry.terminal.cols + 'x' + entry.terminal.rows) sendPtySize(entry);
       if (wasAtBottom) entry.terminal.scrollToBottom();
     } catch {}
   });
@@ -623,6 +637,7 @@ function createTerminalEntry(session) {
   setupTerminalKeyBindings(terminal, container, () => entry.session.sessionId, { onFind: openSearchBar });
   setupDragAndDrop(container, () => entry.session.sessionId);
   terminal.onResize(({ cols, rows }) => {
+    entry.sentSize = cols + 'x' + rows;
     window.api.resizeTerminal(entry.session.sessionId, cols, rows);
   });
   terminal.onTitleChange(title => {

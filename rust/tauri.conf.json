@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Relay Session Manager",
+  "mainBinaryName": "Relay Session Manager",
+  "version": "0.2.0",
+  "identifier": "io.github.relay-session-manager",
+  "build": { "frontendDist": "frontend" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null,
+      "assetProtocol": { "enable": true, "scope": { "allow": ["**"], "requireLiteralLeadingDot": false } }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "app", "appimage"],
+    "publisher": "Relay Session Manager",
+    "category": "DeveloperTool",
+    "shortDescription": "Run and organise Claude Code and other coding agents",
+    "icon": ["icons/icon.ico", "icons/icon.icns", "icons/icon.png"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "template": "nsis/installer.nsi",
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    },
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "11.0" }
+  }
+}

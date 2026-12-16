@@ -2654,6 +2654,7 @@ ipcMain.on('terminal-input', (_event, sessionId, data) => {
 // --- IPC: terminal-resize (fire-and-forget) ---
 ipcMain.on('terminal-resize', (_event, sessionId, cols, rows) => {
   const session = activeSessions.get(sessionId);
+  if (!session) log.info(`[resize] dropped ${cols}x${rows} for ${String(sessionId).slice(0, 8)}: no running session with that id yet`);
   if (session && !session.exited) {
     // For plain terminals, suppress buffering during resize to avoid
     // accumulating prompt redraws that pollute reattach replay

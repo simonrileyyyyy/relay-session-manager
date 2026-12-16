@@ -1,0 +1,10 @@
+{"id":"e1","timestamp":"2026-12-13T09:00:00Z","type":"session.start","data":{"sessionId":"1b2c3d4e-0000-4000-8000-00000000abcd","context":{"cwd":"C:\\work\\shop"}}}
+{"id":"e2","timestamp":"2026-12-13T09:00:05Z","type":"user.message","data":{"content":"fix the checkout total"}}
+{"id":"e3","timestamp":"2026-12-13T09:00:09Z","type":"assistant.message","data":{"model":"gpt-x","content":"Reading cart.ts","reasoningText":"check rounding","toolRequests":[{"toolCallId":"tc1","name":"view","arguments":{"path":"cart.ts"}},{"toolCallId":"tc2","name":"bash","toolTitle":"Run tests","arguments":"{\"command\":\"npm test\"}"},{"toolCallId":"tc3","name":"grep","arguments":"not json"},{"toolCallId":"tc4"}]}}
+{"id":"e4","timestamp":"2026-12-13T09:00:10Z","type":"tool.execution_complete","data":{"toolCallId":"tc1","success":true,"result":{"content":"export const total = 1"}}}
+{"id":"e4b","timestamp":"2026-12-13T09:00:10Z","type":"tool.execution_complete","data":{"toolCallId":"tc2","success":false,"error":{"message":"tests failed"}}}
+{"id":"e4c","timestamp":"2026-12-13T09:00:10Z","type":"tool.execution_complete","data":{"toolCallId":"tc3","result":{"detailedContent":[{"text":"match 1"},"match 2",{"other":1}]}}}
+{"id":"e4d","type":"tool.execution_complete","data":{"toolCallId":"tc4","success":true}}
+{"id":"e5","timestamp":"2026-12-13T09:00:12Z","type":"assistant.message","data":{"content":"Fixed the rounding."}}
+{"id":"e6","timestamp":"2026-12-13T09:00:13Z","type":"assistant.message","data":{"content":""}}
+{"id":"e7","timestamp":"2026-12-13T09:00:14Z","type":"session.info","data":{"message":"x"}}

@@ -1,0 +1,146 @@
+// Shared helpers every module uses: arguments, results, events, paths, logging.
+use once_cell::sync::OnceCell;
+use serde::Serialize;
+use serde_json::Value;
+use std::path::PathBuf;
+use tauri::{AppHandle, Emitter};
+
+pub type R = Result<Value, String>;
+
+static APP: OnceCell<AppHandle> = OnceCell::new();
+
+pub fn set_app(app: AppHandle) {
+    let _ = APP.set(app);
+}
+pub fn app() -> Option<&'static AppHandle> {
+    APP.get()
+}
+
+/// Send an event to the page, like Electron's webContents.send(channel, ...args).
+/// The page receives `args` spread into its callback.
+pub fn emit<S: Serialize + Clone>(channel: &str, args: S) {
+    if let Some(app) = APP.get() {
+        if let Err(e) = app.emit(channel, args) {
+            log::warn!("[emit] {channel}: {e}");
+        }
+    }
+}
+
+/// The arguments of an ipc call, by position, as the page sent them.
+pub struct Args(pub Vec<Value>);
+impl Args {
+    pub fn val(&self, i: usize) -> &Value {
+        self.0.get(i).unwrap_or(&Value::Null)
+    }
+    pub fn str(&self, i: usize) -> String {
+        match self.val(i) {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            v => v.to_string(),
+        }
+    }
+    pub fn opt_str(&self, i: usize) -> Option<String> {
+        match self.val(i) {
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        }
+    }
+    pub fn i64(&self, i: usize) -> i64 {
+        match self.val(i) {
+            Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(0),
+            Value::String(s) => s.parse().unwrap_or(0),
+            _ => 0,
+        }
+    }
+    pub fn f64(&self, i: usize) -> f64 {
+        match self.val(i) {
+            Value::Number(n) => n.as_f64().unwrap_or(0.0),
+            Value::String(s) => s.parse().unwrap_or(0.0),
+            _ => 0.0,
+        }
+    }
+    /// JavaScript truthiness
+    pub fn bool(&self, i: usize) -> bool {
+        truthy(self.val(i))
+    }
+}
+
+pub fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().map(|f| f != 0.0 && !f.is_nan()).unwrap_or(false),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+pub fn ok<T: Serialize>(v: T) -> Option<R> {
+    Some(serde_json::to_value(v).map_err(|e| e.to_string()))
+}
+
+pub fn home() -> PathBuf {
+    // tests point the home folder at synthetic data (dirs::home_dir ignores USERPROFILE on Windows)
+    #[cfg(test)]
+    if let Some(h) = std::env::var_os("RELAY_TEST_HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(h);
+    }
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+}
+/// Where Claude Code keeps its sessions: ~/.claude/projects
+pub fn claude_projects_dir() -> PathBuf {
+    if let Some(p) = std::env::var_os("RELAY_CLAUDE_PROJECTS_DIR") {
+        return PathBuf::from(p);
+    }
+    claude_home().join("projects")
+}
+/// ~/.claude (RELAY_CLAUDE_HOME points tests at demo data instead).
+pub fn claude_home() -> PathBuf {
+    std::env::var_os("RELAY_CLAUDE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".claude"))
+}
+/// This app's own data folder. Kept apart from the Electron app's (~/.relay-session-manager)
+/// so the two never write to each other's files.
+pub fn data_dir() -> PathBuf {
+    // RELAY_RUST_DATA_DIR: a separate profile (tests run on demo data, never the user's own)
+    let d = std::env::var_os("RELAY_RUST_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| home().join(".relay-rust"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+pub fn electron_data_dir() -> PathBuf {
+    std::env::var_os("RELAY_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| home().join(".relay-session-manager"))
+}
+
+pub fn now_iso() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+pub fn init_logging() {
+    use simplelog::*;
+    let dir = data_dir().join("logs");
+    let _ = std::fs::create_dir_all(&dir);
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("main.log"));
+    let cfg = ConfigBuilder::new().set_time_offset_to_local().unwrap_or_else(|c| c).build();
+    let mut loggers: Vec<Box<dyn SharedLogger>> = vec![TermLogger::new(LevelFilter::Info, cfg.clone(), TerminalMode::Mixed, ColorChoice::Auto)];
+    if let Ok(f) = file {
+        loggers.push(WriteLogger::new(LevelFilter::Info, cfg, f));
+    }
+    let _ = CombinedLogger::init(loggers);
+}
+
+/// Run a program without flashing a console window, return (exit ok, stdout, stderr).
+pub fn run(cmd: &str, args: &[&str], cwd: Option<&std::path::Path>) -> (bool, String, String) {
+    let mut c = std::process::Command::new(cmd);
+    c.args(args);
+    if let Some(d) = cwd {
+        c.current_dir(d);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    match c.output() {
+        Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned()),
+        Err(e) => (false, String::new(), e.to_string()),
+    }
+}

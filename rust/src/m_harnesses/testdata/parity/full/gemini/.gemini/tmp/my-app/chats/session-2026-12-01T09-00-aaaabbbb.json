@@ -1,0 +1,1 @@
+{"sessionId":"aaaabbbb-0000-4000-8000-000000000001","startTime":"2026-12-01T09:00:00.000Z","lastUpdated":"2026-12-01T09:30:00.000Z","messages":[{"id":"a","timestamp":"2026-12-01T09:01:00.000Z","type":"user","content":"legacy question"},{"id":"b","timestamp":"2026-12-01T09:02:00.000Z","type":"gemini","content":"legacy answer"}]}

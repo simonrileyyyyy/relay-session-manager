@@ -1,0 +1,2 @@
+{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-15T08:00:00Z","content":"<USER_REQUEST>compact one</USER_REQUEST>"}
+{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-15T08:00:01Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"cd\"","Cwd":"\"\""}},{"name":"run_command","args":{"CommandLine":"\"dir\"","Cwd":"\"C:\\\\work\\\\compact\"","Raw":"not json","Num":"5"}}]}

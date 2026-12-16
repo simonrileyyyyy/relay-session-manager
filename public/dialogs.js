@@ -120,6 +120,7 @@ async function openRawTerminalSession(session, { show = true } = {}) {
     return result;
   }
   entry.closed = false;
+  entry.ptyReady = true; sendPtySize(entry);
   persistTerminalSession(session);
   if (show) showSession(sessionId);
   return result;

@@ -1,0 +1,2 @@
+{"id":"e1","timestamp":"2026-12-14T09:00:00Z","type":"session.resume","data":{"context":{"cwd":"C:\\work\\from-events"}}}
+{"id":"e2","timestamp":"2026-12-14T09:00:05Z","type":"user.message","data":{"content":[{"text":"array "},"content"]}}

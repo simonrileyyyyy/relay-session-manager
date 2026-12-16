@@ -20,3 +20,6 @@ release-*/
 .claude/worktrees/
 dist-new/
 dist-*/
+
+# the Rust tests use small made-up databases
+!rust/src/m_harnesses/testdata/**/*.db

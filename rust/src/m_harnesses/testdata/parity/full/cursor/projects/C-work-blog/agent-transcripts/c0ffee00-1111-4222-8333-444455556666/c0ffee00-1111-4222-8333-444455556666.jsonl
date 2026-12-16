@@ -1,0 +1,7 @@
+{"role":"user","message":{"content":[{"type":"text","text":"add a search box"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"Looking at the header."},{"type":"tool_use","name":"read_file","input":{"path":"header.tsx"}},{"type":"tool_use","id":"own-id","name":"edit"}]}}
+{"type":"turn_ended"}
+{"role":"assistant","message":{"content":"Added it."}}
+{"role":"user","message":{"content":"   "}}
+{"role":"user","message":{"content":"string prompt"}}
+{"role":"assistant","message":{}}
