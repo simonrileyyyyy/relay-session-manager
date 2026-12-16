@@ -1278,11 +1278,11 @@ ipcMain.handle('cl-transcript', (_event, sessionId, offset) => {
       try { fs.readSync(fd, buf, 0, len, from); } finally { fs.closeSync(fd); }
       return buf;
     };
-    let buf, last, objs;
+    let buf, last, objs, base = start;   // base: file position of buf[0]
     if (start === 0 && size > TAIL) {
       truncated = true;
       for (let span = TAIL; ; span = Math.min(span * 2, TAIL_MAX, size)) {
-        start = size - span;
+        start = base = size - span;
         buf = readWindow(start, span); last = buf.lastIndexOf(10);
         if (last < 0) return { offset: start, records: [] };
         // begin at a whole line, and report that as the start: "Show earlier" reads up to it
@@ -1295,6 +1295,7 @@ ipcMain.handle('cl-transcript', (_event, sessionId, offset) => {
       }
     } else {
       if (start >= size) return { offset: size, records: [] };
+      base = start;
       buf = readWindow(start, Math.min(size - start, 16 * 1024 * 1024)); last = buf.lastIndexOf(10);
       if (last < 0) return { offset: start, records: [] };
       objs = [];
@@ -1320,7 +1321,7 @@ ipcMain.handle('cl-transcript', (_event, sessionId, offset) => {
       const firstLive = kept.find((o) => inChain(o)); chain.headParent = firstLive ? (firstLive.parentUuid || firstLive.logicalParentUuid || null) : null;
       clTxChain.set(file, chain);
       const records = []; for (const o of kept) { const r = clSlim(o); if (r) records.push(r); }
-      return { offset: start + last + 1, records, truncated, start: truncated ? start : 0, fresh: true };
+      return { offset: base + last + 1, records, truncated, start: truncated ? start : 0, fresh: true };
     }
     const records = [];
     for (const o of objs) {
@@ -1332,7 +1333,7 @@ ipcMain.handle('cl-transcript', (_event, sessionId, offset) => {
       }
       const r = clSlim(o); if (r) records.push(r);
     }
-    return { offset: start + last + 1, records, truncated };
+    return { offset: base + last + 1, records, truncated };
   } catch (err) { return { error: String(err && err.message || err) }; }
 });
 ipcMain.handle('cl-reveal', (_event, target) => {

@@ -166,7 +166,10 @@
     try {
       const t = entry.terminal, b = t.buffer.active, lines = [];
       for (let r = b.baseY; r < b.baseY + t.rows && r < b.length; r++) lines.push(b.getLine(r).translateToString(true));
-      const rules = []; lines.forEach((x, i) => { if (/^\s*[─━]{8,}\s*$/.test(x)) rules.push(i); });
+      // a rule may carry the session's name ("──── My session ─"): it starts with a run of
+      // line characters, and those make up most of the line
+      const isRule = (x) => { const v = x.trim(); return /^[─━]{3,}/.test(v) && (v.match(/[─━]/g) || []).length >= Math.max(8, v.length * 0.6); };
+      const rules = []; lines.forEach((x, i) => { if (isRule(x)) rules.push(i); });
       if (rules.length < 2) return '';
       const a = rules[rules.length - 2], z = rules[rules.length - 1];
       return lines.slice(a + 1, z).map((x) => x.replace(/^\s*[❯>›]\s?/, '').trim()).join(' ').replace(/\s+/g, ' ').trim();
@@ -175,15 +178,21 @@
   // Sometimes Enter lands while the agent is still taking in the text (a long paste, a picture
   // being attached) and is swallowed: the message then sits unsent in its input box. Look, and
   // press Enter again, but only when nothing is being asked (Enter would pick an answer).
-  function confirmSent(id, probe, tries = 3) {
+  // Compared without spaces: a long message wraps inside the box and the wrap can fall mid-word.
+  const squash = (x) => String(x || '').replace(/\s+/g, '');
+  function confirmSent(id, probe, tries = 6) {
     setTimeout(() => {
       const g = globals(); const entry = g && g.sessions ? g.sessions.get(id) : null;
-      if (!entry || screenState(entry) !== 'ready') return;
+      if (!entry) return;
+      const state = screenState(entry);
+      if (state === 'gone') return;
+      // a question on screen: Enter would answer it, so wait it out (it may be the paste settling)
+      if (state !== 'ready') { if (tries > 1) confirmSent(id, probe, tries - 1); return; }
       const now = inputText(entry);
-      if (!now || !(now.includes(probe) || /\[(Pasted text|Image)/.test(now))) return;
+      if (!now || !(squash(now).includes(squash(probe)) || /\[(Pasted text|Image)/.test(now))) return;   // sent
       send(id, '\r');
       if (tries > 1) confirmSent(id, probe, tries - 1);
-    }, 1100);
+    }, 1300);
   }
   window.clConfirmSent = (id, probe) => confirmSent(id, probe);   // used by tests
   function whenReady(id, max = 120000) {

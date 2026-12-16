@@ -78,27 +78,29 @@
     if (!kind) { tt('Can\'t find ' + p0); return; }
     if (kind === 'dir') { try { window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p); } catch {} return; }
     const how = fileOpenPref();
-    if (how !== 'app' && MEDIA(p)) { playVideo(p); return; }
+    if (how !== 'app' && (MEDIA(p) || IMAGE.test(p))) { playVideo(p); return; }
     if (how === 'app') { Promise.resolve(window.api.rlOpenFile ? window.api.rlOpenFile(p) : window.api.openPath(p)).then((r) => { if (r && r.error) tt('Could not open: ' + r.error); }); return; }
     if (how === 'editor' && window.rlOpenInEditor && !IMAGE.test(p)) { window.rlOpenInEditor(p); return; }
     preview(p);
   }
-  // Videos and audio play in a player of their own: nothing else (terminal redraws, panels) can close it.
+  // Pictures, videos and audio open in a viewer of their own: nothing else (terminal redraws, panels) can close it.
   let closePlayer = null;
   function playVideo(p) {
-    const audio = AUDIO.test(p);
+    const audio = AUDIO.test(p), image = IMAGE.test(p);
     if (closePlayer) closePlayer();
     const box = el('div', 'cc-player');
     box.innerHTML = '<div class="cc-player-card"><div class="cc-player-h"><span title="' + esc(p) + '">' + esc(p.split(/[\\/]/).pop()) + '</span>'
       + '<button data-c="reveal">Show in folder</button><button data-c="ext">Open in app</button><button data-c="x" title="Close (Esc)">×</button></div>'
-      + (audio ? '<audio controls autoplay data-path="' + esc(p) + '" src="' + esc(fileUrl(p)) + '"></audio>'
+      + (image ? '<img alt="" data-path="' + esc(p) + '" src="' + esc(fileUrl(p)) + '">'
+        : audio ? '<audio controls autoplay data-path="' + esc(p) + '" src="' + esc(fileUrl(p)) + '"></audio>'
         : '<video controls autoplay data-path="' + esc(p) + '" src="' + esc(fileUrl(p)) + '"></video>') + '</div>';
     if (audio) box.classList.add('audio');
+    if (image) box.classList.add('image');
     document.body.appendChild(box);
-    const v = box.querySelector('video, audio');
-    v.addEventListener('error', () => { const tt = window.smToast || (() => {}); tt(audio ? 'This audio can’t play here. Opening it in your audio app.' : 'This video can’t play here. Opening it in your video app.'); close(); try { window.api.rlOpenFile(p); } catch {} });
+    const v = box.querySelector('video, audio, img');
+    v.addEventListener('error', () => { const tt = window.smToast || (() => {}); tt(image ? 'This picture can’t be shown here. Opening it in your photo app.' : audio ? 'This audio can’t play here. Opening it in your audio app.' : 'This video can’t play here. Opening it in your video app.'); close(); try { window.api.rlOpenFile(p); } catch {} });
     const key = (e) => { if (e.key === 'Escape' && !document.fullscreenElement) { e.preventDefault(); e.stopPropagation(); close(); } };
-    function close() { try { v.pause(); } catch {} box.remove(); document.removeEventListener('keydown', key, true); if (closePlayer === close) closePlayer = null; }
+    function close() { try { if (v.pause) v.pause(); } catch {} box.remove(); document.removeEventListener('keydown', key, true); if (closePlayer === close) closePlayer = null; }
     closePlayer = close;
     document.addEventListener('keydown', key, true);
     box.addEventListener('mousedown', (e) => { if (e.target === box) close(); });
@@ -106,7 +108,7 @@
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.c === 'x') close();
       else if (b.dataset.c === 'reveal') { try { window.api.clReveal(p); } catch {} }
-      else if (b.dataset.c === 'ext') { try { v.pause(); window.api.rlOpenFile(p); } catch {} }
+      else if (b.dataset.c === 'ext') { try { if (v.pause) v.pause(); window.api.rlOpenFile(p); } catch {} }
     });
   }
   window.rlPlayVideo = playVideo;
@@ -555,7 +557,7 @@
     let a = cur; while (a > 0 && Math.abs(rows[a - 1].indent - rows[cur].indent) <= 1) a--;
     const opts = rows.slice(a); if (opts.length < 2) return null;
     const q = [];
-    for (let i = opts[0].row - 1; i >= 0 && q.length < 8; i--) { const t = lines[i].trim(); if (!t) continue; if (/^[─━-]{6,}$/.test(t)) break; if (/^security guide$/i.test(t)) continue; if (q.includes(t)) break; q.unshift(t); }
+    for (let i = opts[0].row - 1; i >= 0 && q.length < 8; i--) { const t = lines[i].trim(); if (!t) continue; if (/^[─━-]{3,}/.test(t) && (t.match(/[─━-]/g) || []).length >= Math.max(6, t.length * 0.6)) break; /* a rule, maybe with the session name in it */ if (/^security guide$/i.test(t)) continue; if (q.includes(t)) break; q.unshift(t); }
     // Claude Code's folder trust question, in plain words
     if (q.some((t) => /trust/i.test(t)) && opts.some((o) => /trust/i.test(o.text))) {
       const path = q.find((t) => /^([a-z]:\\|\/|~)/i.test(t));
@@ -668,7 +670,7 @@
       // inline pictures and players carry data-path only for the right-click menu; their own clicks stay theirs
       if (p && !/^(IMG|VIDEO|AUDIO)$/.test(p.tagName)) { e.preventDefault(); openPath(p.dataset.path); return; }
       const z = e.target.closest('img[data-zoom], .cc-media img');
-      if (z) { zoom(z.src); return; }
+      if (z) { if (z.dataset.path) playVideo(z.dataset.path); else zoom(z.src); return; }
       const a = e.target.closest('a[href^="http"]');
       if (a) { e.preventDefault(); try { window.api.openExternal(a.href); } catch {} }
     });
@@ -1427,6 +1429,7 @@
     m.innerHTML = '<div class="p" title="' + esc(p) + '">' + esc(p) + '</div>'
       + (kind === 'dir'
         ? '<button data-c="ext">Open in File Explorer</button>'
+        : IMAGE.test(p) ? '<button data-c="play">View</button><button data-c="ext">Open with default app</button><button data-c="reveal">Show in File Explorer</button>'
         : MEDIA(p) ? '<button data-c="play">Play</button><button data-c="ext">Open with default app</button><button data-c="reveal">Show in File Explorer</button>'
         : (window.rlOpenInEditor ? '<button data-c="edit">Open in editor</button>' : '') + '<button data-c="open">Open in preview</button><button data-c="ext">Open with default app</button><button data-c="reveal">Show in File Explorer</button>')
       + '<hr><button data-c="copy">Copy path</button>';

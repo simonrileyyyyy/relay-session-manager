@@ -454,7 +454,8 @@ function createTerminalEntry(session) {
     },
     showTooltip: linkTooltip.show,
     hideTooltip: linkTooltip.hide,
-    openFile: (...args) => (window.rlPlayVideo && /\.(mp4|m4v|webm|mov|mkv|ogv|mp3|wav|m4a|aac|flac|ogg|oga|opus|weba)$/i.test(String(args[1] || '')) ? window.rlPlayVideo(args[1]) : openFileInPanel(...args)),
+    // pictures, videos and audio open in Relay's viewer; other files in the file panel
+    openFile: (...args) => (window.rlPlayVideo && /\.(png|jpe?g|gif|webp|bmp|svg|mp4|m4v|webm|mov|mkv|ogv|mp3|wav|m4a|aac|flac|ogg|oga|opus|weba)$/i.test(String(args[1] || '')) ? window.rlPlayVideo(args[1]) : openFileInPanel(...args)),
     openExternal: uri => window.api.openExternal(uri),
   };
   // Read the entry at click time: Codex replaces a provisional session ID
