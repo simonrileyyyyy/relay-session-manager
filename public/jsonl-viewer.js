@@ -513,7 +513,7 @@ function renderJsonlEntry(entry, toolResultMap) {
       if (imgMatch) {
         const imgEl = document.createElement('img');
         imgEl.className = 'jsonl-tool-screenshot jsonl-clickable-img';
-        imgEl.src = 'file://' + imgMatch[1].trim();
+        imgEl.src = window.rlFileUrl ? window.rlFileUrl(imgMatch[1].trim()) : 'file://' + imgMatch[1].trim();
         div.appendChild(imgEl);
         continue;
       }

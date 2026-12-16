@@ -103,7 +103,7 @@
     const bar = document.createElement('header');
     bar.id = 'sm-bar';
     bar.innerHTML = '<div class="loc"><h1 id="sm-title"></h1><div class="sub" id="sm-sub"></div></div>'
-      + '<div class="sm-actions"><div class="sm-tabs" role="tablist"><span class="sm-thumb"></span><button class="sm-tab" data-v="chat">Chat</button><button class="sm-tab" data-v="terminal">Terminal</button></div>'
+      + '<div class="sm-actions"><div class="sm-tabs" role="tablist"><span class="sm-thumb"></span><button class="sm-tab" data-v="chat">Chat</button><button class="sm-tab" data-v="terminal">Terminal</button>' + (window.__rlShim ? '<button class="sm-tab" data-v="split">Split</button>' : '') + '</div>'
       + '<button class="sm-hbtn sm-remote" id="sm-remote" title="Remote Control" aria-label="Remote Control">' + ICO.remote + '</button>'
       + '<button class="sm-hbtn sm-stopsq" id="sm-stop" title="Stop this session" aria-label="Stop">' + ICO.stop + '</button><button class="sm-hbtn sm-updbtn" id="sm-upd" hidden title="A new version is downloaded. Click to restart Relay and finish updating.">Update</button><button class="sm-hbtn sm-gearbtn" id="sm-gear2" title="Settings, plans, agent files, stats" aria-label="Menu">' + ICO.gear + '</button></div>';
     area.insertBefore(bar, area.firstChild);
@@ -811,24 +811,32 @@
       ov.style.top = (tb ? Math.round(tb.getBoundingClientRect().bottom) : 0) + 'px';
     };
     const hide = () => { clearTimeout(watchdog); cancelHold(); switched = null; ov.classList.remove('on'); };
+    // Split view: the terminal is on the left, the chat on the right; a drop goes to the side it lands on.
+    const toTerm = (x) => {
+      if (document.body.classList.contains('sm-term')) return true;
+      if (!document.body.classList.contains('rl-split') || x == null) return false;
+      const chat = document.getElementById('cl-chat');
+      return !!chat && x < chat.getBoundingClientRect().left;
+    };
+    let lastX = null;
     const show = () => {
       const id = g('activeSessionId'); const os = g('openSessions');
       const open = !!(id && os && os.get && os.get(id));
-      const term = document.body.classList.contains('sm-term');
+      const term = toTerm(lastX); ov.dataset.term = term ? '1' : '0';
       ov.dataset.ok = open ? '1' : '0';
       ov.querySelector('b').textContent = open ? 'Let go to add' : 'Open a session first';
       ov.querySelector('span').textContent = open ? (term ? 'The file paths are typed into the terminal.' : 'Files are attached to your message.') : 'Pick a session on the left, then drop your files.';
       place(); ov.classList.add('on');
     };
     const keepAlive = () => { clearTimeout(watchdog); watchdog = setTimeout(hide, 450); };
-    window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); if (!ov.classList.contains('on')) show(); keepAlive(); }, true);
-    ov.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = ov.dataset.ok === '1' ? 'copy' : 'none'; keepAlive(); });
+    window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); lastX = e.clientX; if (!ov.classList.contains('on')) show(); keepAlive(); }, true);
+    ov.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = ov.dataset.ok === '1' ? 'copy' : 'none'; keepAlive(); lastX = e.clientX; if ((toTerm(lastX) ? '1' : '0') !== ov.dataset.term) show(); });
     ov.addEventListener('dragleave', (e) => { if (!e.relatedTarget) hide(); });
     ov.addEventListener('drop', (e) => {
       e.preventDefault(); hide();
       if (ov.dataset.ok !== '1') return;
       const files = e.dataTransfer.files; if (!files || !files.length) return;
-      if (document.body.classList.contains('sm-term')) {
+      if (toTerm(e.clientX)) {
         const esc = typeof window.shellEscape === 'function' ? window.shellEscape : (p) => (/[\s"'&()]/.test(p) ? '"' + p + '"' : p);
         const paths = [...files].map((f) => { try { return esc(window.api.getPathForFile(f)); } catch { return ''; } }).filter(Boolean);
         if (paths.length) window.api.sendInput(g('activeSessionId'), paths.join(' ') + ' ');
@@ -1063,8 +1071,9 @@
       empty.style.display = '';
     } else if (empty) empty.style.display = 'none';
     const st = id ? stateOf(id) : 'idle';
-    const mode = id ? (localStorage.getItem('clChatMode:' + id) === 'terminal' ? 'terminal' : 'chat') : 'chat';
+    const mode = id ? (window.clModeOf ? window.clModeOf(id) : (localStorage.getItem('clChatMode:' + id) === 'terminal' ? 'terminal' : 'chat')) : 'chat';
     document.body.classList.toggle('sm-term', mode === 'terminal');
+    document.body.classList.toggle('rl-split', mode === 'split');
     const rcNow = remoteState();
     const sig = [id, x ? titleOf(x.s) : '', x ? x.p.projectPath : '', st, mode, rcNow, !!(id && os && os.get && os.get(id) && os.get(id).closed)].join('|');
     if (sig === barSig) return;
@@ -1088,11 +1097,11 @@
   window.smSetMode = (v) => setMode(v);
   function setMode(v) {
     const b = document.querySelector('#cl-chat-tabs button[data-v="' + v + '"]');
-    if (b) b.click(); else { const id = g('activeSessionId'); if (id) { if (v === 'terminal') localStorage.setItem('clChatMode:' + id, 'terminal'); else localStorage.removeItem('clChatMode:' + id); } }
+    if (b) b.click(); else { const id = g('activeSessionId'); if (id) { if (v === 'terminal' || v === 'split') localStorage.setItem('clChatMode:' + id, v); else localStorage.removeItem('clChatMode:' + id); } }
     barSig = ''; renderBar();
     // the terminal area changes size with the message box: refit so it uses every line
     [60, 250].forEach((ms) => setTimeout(() => window.dispatchEvent(new Event('resize')), ms));
-    if (v === 'terminal') setTimeout(() => { const os = g('openSessions'), e = os && os.get(g('activeSessionId')); if (e && e.terminal) e.terminal.focus(); }, 50);
+    if (v === 'terminal' || v === 'split') setTimeout(() => { const os = g('openSessions'), e = os && os.get(g('activeSessionId')); if (e && e.terminal) e.terminal.focus(); }, 50);
   }
 
   // ------------------------------------------------------------------ usage meters
@@ -1764,7 +1773,7 @@
   async function openSettings() {
     const glob = (await window.api.getSetting('global').catch(() => null)) || {};
     updAuto = glob.autoUpdate !== 'off';
-    const ui = Object.assign({ openIn: 'chat', size: 'm' }, JSON.parse(localStorage.smUi || '{}'));
+    const ui = Object.assign({ openIn: window.__rlShim ? 'split' : 'chat', size: 'm' }, JSON.parse(localStorage.smUi || '{}'));
     const seg = (k, opts, cur) => '<div class="sm-seg" data-k="' + k + '">' + opts.map(([v, l]) => '<button data-v="' + esc(v) + '" class="' + (String(cur || '') === v ? 'on' : '') + '">' + esc(l) + '</button>').join('') + '</div>';
     const opt = (b, s, c) => '<div class="opt"><b>' + b + '</b><small>' + s + '</small>' + c + '</div>';
     sheet('Settings', 'Used for new sessions', '<div class="sm-set">'
@@ -1774,7 +1783,7 @@
       + opt('Permissions', 'What Claude may do without asking first.', seg('permissionMode', MODES, glob.dangerouslySkipPermissions ? 'bypassPermissions' : (glob.permissionMode === 'default' ? '' : glob.permissionMode)))
       + opt('Remote Control', 'Always on lets you pick up every session from the Claude app on your phone. Applies to sessions you start or resume afterwards.', seg('remoteControl', [['', 'Off'], ['on', 'Always on']], glob.remoteControl || ''))
       + '<div class="grp">Reading</div>'
-      + opt('Open sessions in', 'Chat reads like a conversation. Terminal shows the raw screen.', seg('openIn', [['chat', 'Chat'], ['terminal', 'Terminal']], ui.openIn))
+      + opt('Open sessions in', 'Chat reads like a conversation. Terminal shows the raw screen.', seg('openIn', [['chat', 'Chat'], ['terminal', 'Terminal']].concat(window.__rlShim ? [['split', 'Split']] : []), ui.openIn))
       + opt('Text size', 'Size of chat messages.', seg('size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']], ui.size))
       + opt('File links', 'What happens when you click a file name in the chat. Folders always open in File Explorer.', seg('fileOpen', [['editor', 'Editor'], ['preview', 'Preview'], ['app', 'Default app']], ui.fileOpen || 'editor'))
       + '<div class="grp">Look</div>'
@@ -1899,7 +1908,7 @@
     return ['custom', 'Custom', '#' + c.map((v) => v.toString(16).padStart(2, '0')).join(''), c.join(',')];
   }
   function applyUi() {
-    const ui = Object.assign({ openIn: 'chat', size: 'm' }, JSON.parse(localStorage.smUi || '{}'));
+    const ui = Object.assign({ openIn: window.__rlShim ? 'split' : 'chat', size: 'm' }, JSON.parse(localStorage.smUi || '{}'));
     const th = ui.theme === 'custom' ? customTheme(ui.themeColor) : THEMES.find((t) => t[0] === (ui.theme || 'lime')) || THEMES[0];
     const mode = ['dgrey', 'grey', 'light', 'system'].includes(ui.mode) ? ui.mode : 'dark';   // an old 'sand' falls back to Dark
     const light = mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);

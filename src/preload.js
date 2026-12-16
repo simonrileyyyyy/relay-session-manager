@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('api', {
   setZoom: (factor) => webFrame.setZoomFactor(factor),
   getZoom: () => webFrame.getZoomFactor(),
   clTranscript: (id, offset) => ipcRenderer.invoke('cl-transcript', id, offset),
+  clAgents: (id) => ipcRenderer.invoke('cl-agents', id),
   clTranscriptBefore: (id, end) => ipcRenderer.invoke('cl-transcript-before', id, end),
   clReveal: (p) => ipcRenderer.invoke('cl-reveal', p),
   clTrashSessions: (ids) => ipcRenderer.invoke('cl-trash-sessions', ids),

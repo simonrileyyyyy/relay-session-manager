@@ -1251,6 +1251,72 @@ function otherTranscript(row, offset) {
   if (from > c.records.length) { clOtherCache.delete(row.sessionId); return { reset: true }; }
   return { offset: c.records.length, records: c.records.slice(from), fresh: from === 0, runtime: row.runtime };
 }
+// Agents Claude started from a session (the Agent tool: subagents, forks). Claude Code keeps each
+// one's transcript next to the session: <id>/subagents/agent-<agentId>.jsonl, with a .meta.json
+// holding the tool call it came from, its description, type, model and whether it finished.
+// Each transcript is read once and then only from where it was last read.
+const clAgentScan = new Map(); // jsonl path -> { size, steps, last, firstAt, lastAt }
+function clAgentProgress(file) {
+  let st; try { st = fs.statSync(file); } catch { return null; }
+  let c = clAgentScan.get(file);
+  if (!c || st.size < c.size) c = { size: 0, steps: 0, last: null, firstAt: null, lastAt: null };
+  if (st.size > c.size) {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const len = st.size - c.size, buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, c.size);
+      const end = buf.lastIndexOf(10);
+      if (end >= 0) {
+        for (const line of buf.subarray(0, end).toString('utf8').split('\n')) {
+          if (!line) continue;
+          const ts = (line.match(/"timestamp":"([^"]+)"/) || [])[1];
+          if (ts) { if (!c.firstAt) c.firstAt = ts; c.lastAt = ts; }
+          if (line.indexOf('"tool_use"') < 0) continue;
+          let o; try { o = JSON.parse(line); } catch { continue; }
+          if (!o || o.type !== 'assistant') continue;
+          for (const b of (o.message && o.message.content) || []) {
+            if (!b || b.type !== 'tool_use') continue;
+            c.steps++;
+            const inp = b.input || {};
+            const what = inp.command || inp.file_path || inp.pattern || inp.url || inp.query || inp.description || inp.skill || '';
+            c.last = { name: b.name, what: String(what).split('\n')[0].slice(0, 200) };
+          }
+        }
+        c.size += end + 1;
+      }
+    } finally { fs.closeSync(fd); }
+  }
+  clAgentScan.set(file, c);
+  return c;
+}
+ipcMain.handle('cl-agents', (_event, sessionId) => {
+  try {
+    const id = String(sessionId || '');
+    if (!/^[0-9a-zA-Z_-]{8,80}$/.test(id)) return [];
+    let file = clTxFiles.get(id);
+    if (!file) {
+      if (fs.existsSync(PROJECTS_DIR)) for (const d of fs.readdirSync(PROJECTS_DIR)) { const f = path.join(PROJECTS_DIR, d, id + '.jsonl'); if (fs.existsSync(f)) { file = f; break; } }
+      if (!file) return [];
+      clTxFiles.set(id, file);
+    }
+    const dir = path.join(file.replace(/\.jsonl$/, ''), 'subagents');
+    let names; try { names = fs.readdirSync(dir); } catch { return []; }
+    const out = [];
+    for (const n of names) {
+      const m = n.match(/^agent-(.+)\.meta\.json$/);
+      if (!m) continue;
+      let meta; try { meta = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch { continue; }
+      if (!meta || !meta.toolUseId) continue;
+      const p = clAgentProgress(path.join(dir, 'agent-' + m[1] + '.jsonl')) || {};
+      out.push({
+        agentId: m[1], toolUseId: meta.toolUseId, type: meta.agentType || '', description: meta.description || '',
+        model: meta.model || '', finished: !!meta.finished, depth: meta.spawnDepth || 1,
+        steps: p.steps || 0, last: p.last || null, startedAt: p.firstAt || null, updatedAt: p.lastAt || null,
+      });
+    }
+    return out;
+  } catch (err) { log.warn('[cl-agents]', err.message); return []; }
+});
 ipcMain.handle('cl-transcript', (_event, sessionId, offset) => {
   try {
     const id = String(sessionId || '');

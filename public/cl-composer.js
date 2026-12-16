@@ -100,7 +100,7 @@
   }
 
   // ---- attachments
-  const fileUrl = (p) => 'file:///' + p.replace(/\\/g, '/').split('/').map((part, i) => (i === 0 ? part : encodeURIComponent(part))).join('/');
+  const fileUrl = (p) => window.rlFileUrl ? window.rlFileUrl(p) : 'file:///' + p.replace(/\\/g, '/').split('/').map((part, i) => (i === 0 ? part : encodeURIComponent(part))).join('/');
   function renderFiles() {
     const list = shownFor ? listFor(shownFor) : [];
     filesEl.replaceChildren(...list.map((item, i) => {

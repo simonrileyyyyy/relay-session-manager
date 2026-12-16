@@ -326,7 +326,8 @@ class ViewerPanel {
         policy.httpEquiv = 'Content-Security-Policy';
         // Only the current asset scope can be fetched. No file:// reads or
         // connections to local app services; CDN scripts/images still work.
-        const assetOrigin = /^relay-preview:\/\/[a-f0-9]+\//.exec(this.previewUrl)?.[0] || '';
+        // relay-preview://<token>/ (Electron) or http://relay-preview.localhost/<token>/ (Rust build)
+        const assetOrigin = /^(?:relay-preview:\/\/[a-f0-9]+\/|https?:\/\/relay-preview\.localhost\/[a-f0-9]+\/)/.exec(this.previewUrl)?.[0] || '';
         policy.content = `default-src 'none'; script-src 'unsafe-inline' ${assetOrigin} https: http:; img-src ${assetOrigin} data: blob: https: http:; style-src 'unsafe-inline' ${assetOrigin} https: http:; font-src ${assetOrigin} data: https: http:; connect-src ${assetOrigin || "'none'"}; base-uri ${assetOrigin || "'none'"}; form-action 'none'`;
         if (assetOrigin) {
           const base = doc.createElement('base');

@@ -9,7 +9,19 @@
   if (window.__clChat) return;
   window.__clChat = true;
 
-  const MODE_KEY = 'clChatMode:'; // + sessionId -> 'terminal'
+  const MODE_KEY = 'clChatMode:'; // + sessionId -> 'chat' | 'terminal' | 'split'
+  // Split (terminal on the left, chat beside it on the right) exists in the Rust build, where it is the default.
+  const SPLIT_OK = !!window.__rlShim;
+  const MODES = SPLIT_OK ? ['chat', 'terminal', 'split'] : ['chat', 'terminal'];
+  // A session's view: its own choice, else Settings → Open sessions in, else the build's default.
+  function modeOf(id) {
+    const saved = id ? localStorage.getItem(MODE_KEY + id) : null;
+    if (MODES.includes(saved)) return saved;
+    let open = null; try { open = JSON.parse(localStorage.smUi || '{}').openIn; } catch {}
+    if (MODES.includes(open)) return open;
+    return SPLIT_OK ? 'split' : 'chat';
+  }
+  window.clModeOf = modeOf;
   const IMAGE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
   const VIDEO = /\.(mp4|m4v|webm|mov|mkv|ogv)$/i;
   const AUDIO = /\.(mp3|wav|m4a|aac|flac|ogg|oga|opus|weba)$/i;
@@ -42,7 +54,9 @@
   const send = (id, data) => { try { window.api.sendInput(id, data); } catch {} };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  // window.rlFileUrl: set by the Rust app, whose webview can't load file:/// URLs
   const fileUrl = (p) => {
+    if (window.rlFileUrl) return window.rlFileUrl(p);
     const parts = String(p).replace(/\\/g, '/').split('/');
     return 'file:///' + parts.map((x, i) => (i === 0 && /^[a-z]:$/i.test(x) ? x : encodeURIComponent(x))).join('/');
   };
@@ -348,7 +362,70 @@
     group.querySelector('.cc-sum').innerHTML = ICON.chev + '<span>' + esc(txt) + '</span>' + (running ? '<em>running</em>' : '');
     group.classList.toggle('err', !!group.querySelector('.cc-step.err'));
   }
+  // Agents Claude starts (the Agent tool: subagents, forks) get their own card, as the terminal
+  // shows them: type, task, running/done, what the agent is doing now and how far it got.
+  // The card opens to the instructions it was given and the answer it sent back.
+  const AGENT_TOOLS = new Set(['Agent', 'Task']);
+  function agentType(t) { t = String(t || ''); return t === 'fork' ? 'Fork' : t ? t.replace(/^[a-z]/, (c) => c.toUpperCase()) : 'Agent'; }
+  function addAgent(st, part) {
+    const turn = claudeTurn(st); st.group = null;
+    const inp = part.input || {};
+    const card = el('div', 'cc-act cc-agent running');
+    card.dataset.tool = part.id;
+    card.innerHTML = '<button class="cc-sum" type="button">' + ICON.chev + '<span class="cc-key">' + esc(agentType(inp.subagent_type)) + '</span>'
+      + '<span class="cc-agent-desc">' + esc(String(inp.description || 'Agent')) + '</span><span class="cc-agent-state"><em>running</em></span></button>'
+      + '<div class="cc-agent-now"></div>'
+      + '<div class="cc-steps">' + (inp.prompt ? '<div class="cc-agent-lbl">Instructions</div><pre class="cc-out">' + esc(String(inp.prompt)) + '</pre>' : '') + '</div>';
+    turn.appendChild(card);
+    st.steps.set(part.id, { step: card, group: null, agent: true });
+    setTimeout(pollAgents, 50);
+  }
+  function agentDone(card, err) {
+    if (!card.classList.contains('running')) return;
+    card.classList.remove('running');
+    if (err) card.classList.add('err');
+    card.querySelector('.cc-agent-state').textContent = err ? 'failed' : 'done';
+  }
+  function agentResult(hit, part) {
+    const card = hit.step, v = String(part.v || '').replace(/\s+$/, '');
+    // A background agent answers at once with "launched"; it is done when its own record says so.
+    const launched = /^Async agent launched/i.test(v) || /agentId:\s*\S+.*\(?running in background/i.test(v);
+    if (!launched) {
+      if (v && !card.querySelector('.cc-agent-res')) card.querySelector('.cc-steps').insertAdjacentHTML('beforeend', '<div class="cc-agent-lbl">Answer</div><pre class="cc-out cc-agent-res">' + esc(v) + '</pre>');
+      agentDone(card, part.err);
+    }
+  }
+  const ago = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm'; };
+  let agentBusy = false;
+  async function pollAgents() {
+    const id = shownFor, st = id && store.get(id);
+    if (agentBusy || !st || !window.api.clAgents || document.hidden) return;
+    const cards = st.view.querySelectorAll('.cc-agent');
+    if (!cards.length || ![...cards].some((c) => c.classList.contains('running') || !c.dataset.seen)) return;
+    agentBusy = true;
+    try {
+      const list = await window.api.clAgents(id);
+      const byTool = new Map((list || []).map((a) => [a.toolUseId, a]));
+      for (const card of cards) {
+        const a = byTool.get(card.dataset.tool);
+        card.dataset.seen = '1';
+        if (!a) continue;
+        if (a.finished) agentDone(card, false);
+        const now = card.querySelector('.cc-agent-now');
+        const t0 = a.startedAt ? Date.parse(a.startedAt) : 0, t1 = a.finished && a.updatedAt ? Date.parse(a.updatedAt) : Date.now();
+        const bits = [];
+        if (a.steps) bits.push(a.steps + (a.steps === 1 ? ' step' : ' steps'));
+        if (t0) bits.push(ago(t1 - t0));
+        if (a.model) bits.push(String(a.model).replace(/^claude-/, '').replace(/-\d{8}$/, ''));
+        const doing = card.classList.contains('running') ? (a.last ? '<span class="cc-key">' + esc(toolLabel(a.last.name)) + '</span><code>' + esc(a.last.what || '') + '</code>' : '<code>Starting…</code>') : '';
+        const html = doing + '<span class="cc-agent-meta">' + esc(bits.join(' · ')) + '</span>';
+        if (now._html !== html) { now._html = html; now.innerHTML = html; }
+      }
+    } catch (err) { console.warn('[cl-chat] agents', err); } finally { agentBusy = false; }
+  }
+  setInterval(pollAgents, 2000);
   function addTool(st, part) {
+    if (AGENT_TOOLS.has(part.name)) { addAgent(st, part); return; }
     const turn = claudeTurn(st);
     if (!st.group || st.group.parentNode !== turn || turn.lastElementChild !== st.group) {
       st.group = el('div', 'cc-act');
@@ -391,6 +468,7 @@
   function addResult(st, part) {
     const hit = st.steps.get(part.id);
     if (!hit) return;
+    if (hit.agent) { agentResult(hit, part); return; }
     hit.step.classList.remove('running');
     if (part.err) hit.step.classList.add('err');
     const v = String(part.v || '').replace(/\s+$/, '');
@@ -613,7 +691,7 @@
     root.innerHTML = '<div class="cc-scroll"><div class="cc-body"></div><div class="cc-live"><div class="cc-todo"></div><div class="cc-ask"></div><div class="cc-busy"></div><div class="cc-bg"></div></div></div><button class="cc-jump" title="Jump to the newest message">' + svg('<path d="M12 5v14M5 12l7 7 7-7"/>', 14, 2.6) + '</button>';
     tabs = el('div', '');
     tabs.id = 'cl-chat-tabs';
-    tabs.innerHTML = '<button data-v="chat">Chat</button><button data-v="terminal">Terminal</button>';
+    tabs.innerHTML = '<button data-v="chat">Chat</button><button data-v="terminal">Terminal</button>' + (SPLIT_OK ? '<button data-v="split">Split</button>' : '');
     terminals.appendChild(root);
     terminals.appendChild(tabs);
     const scroll = root.querySelector('.cc-scroll');
@@ -639,10 +717,10 @@
     root.querySelector('.cc-jump').addEventListener('click', () => toBottom());
     tabs.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || !shownFor) return;
-      localStorage.setItem(MODE_KEY + shownFor, b.dataset.v === 'terminal' ? 'terminal' : 'chat');   // remember either choice, so the default view never overrides it
+      localStorage.setItem(MODE_KEY + shownFor, MODES.includes(b.dataset.v) ? b.dataset.v : 'chat');   // remember the choice, so the default view never overrides it
       const id = shownFor; shownFor = null; show(id);
       const here = activeEntry();
-      if (b.dataset.v === 'terminal' && here) here.entry.terminal.focus();
+      if (b.dataset.v !== 'chat' && here) here.entry.terminal.focus();
     });
     root.addEventListener('keydown', (e) => {
       const f = e.target.closest && e.target.closest('input[data-free]');
@@ -715,14 +793,12 @@
     if (id === shownFor) return;
     shownFor = id;
     if (!id) { root.style.display = 'none'; tabs.style.display = 'none'; document.body.classList.remove('cl-chat-on'); return; }
-    // the session's own choice, else the default from Settings → Open sessions in
-    let saved = localStorage.getItem(MODE_KEY + id);
-    if (saved !== 'terminal' && saved !== 'chat') { try { saved = (JSON.parse(localStorage.smUi || '{}').openIn === 'terminal') ? 'terminal' : 'chat'; } catch { saved = 'chat'; } }
-    const mode = saved;
+    const mode = modeOf(id);
     tabs.style.display = '';
     for (const b of tabs.children) b.classList.toggle('on', b.dataset.v === mode);
-    document.body.classList.toggle('cl-chat-on', mode === 'chat');
-    if (mode !== 'chat') { root.style.display = 'none'; return; }
+    document.body.classList.toggle('cl-chat-on', mode !== 'terminal');
+    document.body.classList.toggle('rl-split', mode === 'split');
+    if (mode === 'terminal') { root.style.display = 'none'; return; }
     root.style.display = '';
     const st = stateFor(id);
     st.seen = Date.now();
