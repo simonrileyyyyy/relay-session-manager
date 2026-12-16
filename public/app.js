@@ -276,6 +276,13 @@ function clearNotifications(sessionId) {
 
 window.api.onTerminalData((sessionId, data) => {
   const entry = openSessions.get(sessionId);
+  // Restored history: before the resumed program's first output (the terminal has its real size
+  // by now), scroll the history into the scrollback and start on an empty page. See
+  // restoredTerminalHistoryAnsi for why nothing may be left on screen.
+  if (entry && entry.historyRestored && !entry.historyPaged) {
+    entry.historyPaged = true;
+    data = '\r\n'.repeat(entry.terminal.rows) + '\x1b[H' + data;
+  }
   if (entry) {
     let buf = terminalWriteBuffers.get(sessionId);
     if (!buf) {

@@ -838,8 +838,8 @@
       const files = e.dataTransfer.files; if (!files || !files.length) return;
       if (toTerm(e.clientX)) {
         const esc = typeof window.shellEscape === 'function' ? window.shellEscape : (p) => (/[\s"'&()]/.test(p) ? '"' + p + '"' : p);
-        const paths = [...files].map((f) => { try { return esc(window.api.getPathForFile(f)); } catch { return ''; } }).filter(Boolean);
-        if (paths.length) window.api.sendInput(g('activeSessionId'), paths.join(' ') + ' ');
+        const raw = [...files].map((f) => { try { return window.api.getPathForFile(f); } catch { return ''; } }).filter(Boolean);
+        if (raw.length && !(window.rlTermImages && window.rlTermImages.drop(g('activeSessionId'), raw))) window.api.sendInput(g('activeSessionId'), raw.map(esc).join(' ') + ' ');
       } else if (typeof window.clAddFiles === 'function') {
         window.clAddFiles(files);
         const t = document.querySelector('#cl-composer textarea'); if (t) t.focus();

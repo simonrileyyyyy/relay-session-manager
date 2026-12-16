@@ -602,18 +602,24 @@ ipcMain.handle('rl-open-file', async (_event, target) => {
 // The renderer's navigator.clipboard.writeText is gated on focus/user-activation and
 // is flaky-to-dead on Linux/Wayland (Ozone). The main-process clipboard has no such
 // strings attached, so all terminal copies go through here.
+// the picture on the clipboard as a PNG file, so the terminal can show what was attached
+ipcMain.handle('rl-clipboard-image', () => {
+  try { const { clipboard } = require('electron'); const img = clipboard.readImage(); if (!img || img.isEmpty()) return null; return saveAttachment(img.toPNG(), 'png'); } catch { return null; }
+});
+function saveAttachment(data, safe) {
+  const fsx = require('fs'), pathx = require('path'), osx = require('os');
+  if (!data.length || data.length > 40 * 1024 * 1024) return null;
+  const dir = pathx.join(osx.tmpdir(), 'relay-attachments');
+  fsx.mkdirSync(dir, { recursive: true });
+  try { for (const f of fsx.readdirSync(dir)) { const fp = pathx.join(dir, f); if (Date.now() - fsx.statSync(fp).mtimeMs > 7 * 864e5) fsx.rmSync(fp, { force: true }); } } catch {}
+  const file = pathx.join(dir, 'pasted-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6) + '.' + safe);
+  fsx.writeFileSync(file, data);
+  return file;
+}
 ipcMain.handle('cl-save-image', (_event, bytes, ext) => { // pasted picture -> file the session can read
   try {
-    const fsx = require('fs'), pathx = require('path'), osx = require('os');
     const safe = /^(png|jpg|jpeg|gif|webp|bmp)$/i.test(String(ext)) ? String(ext).toLowerCase() : 'png';
-    const data = Buffer.from(bytes);
-    if (!data.length || data.length > 40 * 1024 * 1024) return null;
-    const dir = pathx.join(osx.tmpdir(), 'relay-attachments');
-    fsx.mkdirSync(dir, { recursive: true });
-    try { for (const f of fsx.readdirSync(dir)) { const fp = pathx.join(dir, f); if (Date.now() - fsx.statSync(fp).mtimeMs > 7 * 864e5) fsx.rmSync(fp, { force: true }); } } catch {}
-    const file = pathx.join(dir, 'pasted-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6) + '.' + safe);
-    fsx.writeFileSync(file, data);
-    return file;
+    return saveAttachment(Buffer.from(bytes), safe);
   } catch { return null; }
 });
 let clLastPickDir = '';

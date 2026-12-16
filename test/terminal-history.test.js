@@ -100,3 +100,13 @@ test('forgetting terminal history removes only the closed or archived session', 
     else global.localStorage = previousLocalStorage;
   }
 });
+
+test('restored history leaves the screen empty for the resumed program and keeps one marker', () => {
+  const once = restoredTerminalHistoryAnsi('old\ntext', 3);
+  assert.ok(once.endsWith('\r\n\r\n\r\n\x1b[H'));
+  const twice = restoredTerminalHistoryAnsi('older\n── restored terminal history ──\nold\n\n', 3);
+  assert.equal(twice.split('restored terminal history').length, 2);
+  assert.ok(twice.includes('older\r\nold\x1b[0m'));
+  assert.equal(restoredTerminalHistoryAnsi('── restored terminal history ──\n'), '');
+});
+

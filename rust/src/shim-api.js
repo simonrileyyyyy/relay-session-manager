@@ -86,6 +86,7 @@ window.__rlApiCalls = (call, fire, on) => ({
   openPath: (target) => call('open-path', [target]),
   writeClipboard: (text) => call('clipboard-write-text', [text]),
   rlClipboardRead: () => call('rl-clipboard-read', []),
+  rlClipboardImage: () => call('rl-clipboard-image', []),
   sendInput: (id, data) => fire('terminal-input', [id, data]),
   resizeTerminal: (id, cols, rows) => fire('terminal-resize', [id, cols, rows]),
   closeTerminal: (id) => fire('close-terminal', [id]),

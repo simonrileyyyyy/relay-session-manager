@@ -214,6 +214,10 @@ fn save_image(bytes: &Value, ext: &str) -> Value {
         }
         _ => vec![],
     };
+    save_bytes(&data, &safe)
+}
+
+fn save_bytes(data: &[u8], safe: &str) -> Value {
     if data.is_empty() || data.len() > 40 * 1024 * 1024 {
         return Value::Null;
     }
@@ -234,6 +238,23 @@ fn save_image(bytes: &Value, ext: &str) -> Value {
         Ok(()) => Value::String(f.to_string_lossy().into_owned()),
         Err(_) => Value::Null,
     }
+}
+
+/// The picture on the clipboard, saved as a PNG beside other pasted pictures, so the terminal
+/// can show what was attached. None when there is no picture.
+fn clipboard_image() -> Value {
+    let Ok(img) = arboard::Clipboard::new().and_then(|mut c| c.get_image()) else { return Value::Null };
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, img.width as u32, img.height as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let Ok(mut w) = enc.write_header() else { return Value::Null };
+        if w.write_image_data(&img.bytes).is_err() {
+            return Value::Null;
+        }
+    }
+    save_bytes(&out, "png")
 }
 
 fn clipboard_read() -> Value {
@@ -282,6 +303,7 @@ pub fn handle(ch: &str, a: &Args) -> Option<R> {
             ok(Value::Null)
         }
         "rl-clipboard-read" => ok(clipboard_read()),
+        "rl-clipboard-image" => ok(clipboard_image()),
         "browse-folder" => ok(rfd::FileDialog::new().set_title("Choose a folder").pick_folder().map(|p| p.to_string_lossy().into_owned())),
         "cl-pick-files" => ok(pick_files()),
         "cl-save-image" => ok(save_image(a.val(0), &a.str(1))),

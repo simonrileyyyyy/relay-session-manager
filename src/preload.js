@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld('api', {
   openPath: (target) => ipcRenderer.invoke('open-path', target),
   writeClipboard: (text) => ipcRenderer.invoke('clipboard-write-text', text),
   rlClipboardRead: () => ipcRenderer.invoke('rl-clipboard-read'),
+  rlClipboardImage: () => ipcRenderer.invoke('rl-clipboard-image'),
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),

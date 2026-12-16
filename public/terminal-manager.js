@@ -107,7 +107,7 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind } 
         if (container) container._rlPasteAt = Date.now();
         Promise.resolve(window.api.rlClipboardRead ? window.api.rlClipboardRead() : null).then((c) => {
           if (c && c.text) terminal.paste(c.text);
-          else if (c && c.hasImage) window.api.sendInput(getSessionId(), '\x1bv');
+          else if (c && c.hasImage) { if (window.rlTermImages) window.rlTermImages.pasted(getSessionId()); window.api.sendInput(getSessionId(), '\x1bv'); }
         }).catch(() => {});
       }
       return false;
@@ -255,10 +255,19 @@ function terminalBufferText(buffer, maxLines = TERMINAL_HISTORY_MAX_LINES, maxCh
 }
 
 /** Grey restored text followed by an explicit reset, so live output is normal. */
-function restoredTerminalHistoryAnsi(text) {
+const RESTORED_MARK = '── restored terminal history ──';
+// The saved text in grey, then the marker. The console host paints the resumed program as if
+// the screen were blank (it moves over "spaces" instead of writing them), so restored text left
+// on screen would show through its output: it must end up in the scrollback, with the cursor at
+// the top of an empty page. `rows` does that here; app.js does it at the program's first output,
+// once the terminal has its real size.
+function restoredTerminalHistoryAnsi(text, rows = 0) {
   if (!text) return '';
-  const safe = String(text).replace(/\x1b/g, '').replace(/\r?\n/g, '\r\n');
-  return `\x1b[90m${safe}\x1b[0m\r\n\x1b[2;90m── restored terminal history ──\x1b[0m\r\n`;
+  const lines = String(text).replace(/\x1b/g, '').split(/\r?\n/).filter((l) => l.trim() !== RESTORED_MARK);
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  if (!lines.length) return '';
+  const clear = rows > 0 ? '\r\n'.repeat(rows) + '\x1b[H' : '';
+  return `\x1b[90m${lines.join('\r\n')}\x1b[0m\r\n\x1b[2;90m${RESTORED_MARK}\x1b[0m\r\n${clear}`;
 }
 
 function readTerminalHistoryStore() {
@@ -325,7 +334,7 @@ function restoreTerminalHistory(entry) {
   if (activePtyIds.has(entry.session.sessionId)) return;
   const saved = readTerminalHistoryStore()[entry.session.sessionId];
   if (!saved?.text) return;
-  entry.terminal.write(restoredTerminalHistoryAnsi(saved.text));
+  entry.terminal.write(restoredTerminalHistoryAnsi(saved.text));   // app.js clears the page before the program's first output
   entry.historyRestored = true;
 }
 
@@ -600,6 +609,8 @@ function createTerminalEntry(session) {
     getSession: () => entry.session, ...linkActions,
   });
   const fileLinkRegistration = terminal.registerLinkProvider(fileLinks);
+  // pictures attached in the terminal: thumbnails while writing, "[Image #N]" opens the picture
+  const pictures = window.rlTermImages ? window.rlTermImages.attach(entry) : null;
   // Right-click on a file link: the same Open / Show in folder / Copy path menu as the chat.
   const onLinkContext = async (event) => {
     let target = fileLinks.hoveredTarget();
@@ -625,6 +636,7 @@ function createTerminalEntry(session) {
       container.removeEventListener('wheel', linkHandler.leave);
       window.removeEventListener('blur', linkHandler.leave);
       linkHandler.dispose(); linkTooltip.dispose();
+      if (pictures) pictures.dispose();
     },
   });
   restoreTerminalHistory(entry);
@@ -758,8 +770,9 @@ function setupDragAndDrop(container, getSessionId) {
     container.classList.remove('drag-over');
     const files = e.dataTransfer.files;
     if (!files.length) return;
-    const paths = Array.from(files).map(f => shellEscape(window.api.getPathForFile(f)));
-    window.api.sendInput(getSessionId(), paths.join(' '));
+    const raw = Array.from(files).map(f => window.api.getPathForFile(f));
+    if (window.rlTermImages && window.rlTermImages.drop(getSessionId(), raw)) return;
+    window.api.sendInput(getSessionId(), raw.map(shellEscape).join(' '));
   });
 }
 
