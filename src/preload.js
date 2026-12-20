@@ -100,6 +100,12 @@ contextBridge.exposeInMainWorld('api', {
   writeClipboard: (text) => ipcRenderer.invoke('clipboard-write-text', text),
   rlClipboardRead: () => ipcRenderer.invoke('rl-clipboard-read'),
   rlClipboardImage: () => ipcRenderer.invoke('rl-clipboard-image'),
+  // Shut down when all sessions finish (Relay's own switch; sessions can arm it too)
+  rlShutdownSet: (on) => ipcRenderer.invoke('rl-shutdown-set', on),
+  rlShutdownGet: () => ipcRenderer.invoke('rl-shutdown-get'),
+  onRlShutdownState: (callback) => {
+    ipcRenderer.on('rl-shutdown-state', (_event, state) => callback(state));
+  },
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),

@@ -2077,3 +2077,14 @@ body.rl-split #terminals:not(.grid-layout) > .terminal-container { bottom: 0 !im
 body.rl-split #cl-chat { left: calc(100% - var(--rl-chat-w)) !important; box-shadow: inset 1px 0 0 var(--line); }
 body.rl-split #cl-composer { left: calc(100% - var(--rl-chat-w)) !important; }
 body.rl-split #cl-chat .cc-body, body.rl-split #cl-chat .cc-live { padding-left: 24px !important; padding-right: 20px !important; }
+
+/* ---- shut down when all sessions finish: header switch and countdown ---- */
+.sm-power { background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); color: var(--t3); }
+.sm-power:hover { background: var(--plate-3); color: var(--t1); }
+.sm-power.on, .sm-power.on:hover { color: var(--accent); background: rgba(var(--accent-rgb), .08); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .35); }
+.sm-sdbar { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 1200; display: flex; align-items: center; gap: 12px;
+  padding: 10px 10px 10px 16px; border-radius: 10px; background: var(--plate-2); color: var(--t1); box-shadow: inset 0 0 0 1px var(--line-2), 0 16px 40px rgba(0,0,0,.5);
+  font: 500 15px/1.4 var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sm-sdbar i { flex: none; width: 9px; height: 9px; border-radius: 2px; background: #ff5a46; transform: rotate(45deg); }
+.sm-sdbar button { height: 30px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--paper); color: var(--ink); font: var(--h-w8) var(--h-style) calc(13px * var(--h-size))/1 var(--cond); text-transform: var(--h-case); letter-spacing: calc(.04em * var(--h-track)); cursor: pointer; }
+.sm-sdbar button:hover { filter: brightness(1.08); }

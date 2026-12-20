@@ -105,7 +105,7 @@
     bar.innerHTML = '<div class="loc"><h1 id="sm-title"></h1><div class="sub" id="sm-sub"></div></div>'
       + '<div class="sm-actions"><div class="sm-tabs" role="tablist"><span class="sm-thumb"></span><button class="sm-tab" data-v="chat">Chat</button><button class="sm-tab" data-v="terminal">Terminal</button>' + (window.__rlShim ? '<button class="sm-tab" data-v="split">Split</button>' : '') + '</div>'
       + '<button class="sm-hbtn sm-remote" id="sm-remote" title="Remote Control" aria-label="Remote Control">' + ICO.remote + '</button>'
-      + '<button class="sm-hbtn sm-stopsq" id="sm-stop" title="Stop this session" aria-label="Stop">' + ICO.stop + '</button><button class="sm-hbtn sm-updbtn" id="sm-upd" hidden title="A new version is downloaded. Click to restart Relay and finish updating.">Update</button><button class="sm-hbtn sm-gearbtn" id="sm-gear2" title="Settings, plans, agent files, stats" aria-label="Menu">' + ICO.gear + '</button></div>';
+      + '<button class="sm-hbtn sm-stopsq" id="sm-stop" title="Stop this session" aria-label="Stop">' + ICO.stop + '</button>' + (window.__rlShim ? '<button class="sm-hbtn sm-power" id="sm-power" title="Shut down when all sessions finish" aria-label="Shut down when all sessions finish" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>' : '') + '<button class="sm-hbtn sm-updbtn" id="sm-upd" hidden title="A new version is downloaded. Click to restart Relay and finish updating.">Update</button><button class="sm-hbtn sm-gearbtn" id="sm-gear2" title="Settings, plans, agent files, stats" aria-label="Menu">' + ICO.gear + '</button></div>';
     area.insertBefore(bar, area.firstChild);
 
     const veil = document.createElement('div');
@@ -1136,6 +1136,42 @@
     if ($('sm-info') && $('sm-info').textContent !== t) $('sm-info').textContent = t;
   }
 
+  // ------------------------------------------------------------------ shut down when all finish
+  // Relay watches every session; once all have finished it counts down (cancellable) and
+  // shuts the computer down. A Claude session can turn the switch on through Relay's tools.
+  let sdState = { armed: false };
+  function paintPower(st) {
+    sdState = st || { armed: false };
+    const b = $('sm-power'); if (!b) return;
+    const on = !!sdState.armed;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    const wait = [sdState.working ? sdState.working + ' working' : '', sdState.needsYou ? sdState.needsYou + ' waiting for you' : ''].filter(Boolean).join(', ');
+    b.title = on ? 'Shut down when all sessions finish: on' + (wait ? ' (' + wait + ')' : '') + '. Click to turn off.' : 'Shut down when all sessions finish';
+    let bar = document.getElementById('sm-sdbar');
+    const counting = on && sdState.countdown != null;
+    if (!counting) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'sm-sdbar'; bar.className = 'sm-sdbar'; bar.setAttribute('role', 'alert');
+      bar.innerHTML = '<i></i><span></span><button type="button">Cancel</button>';
+      bar.querySelector('button').addEventListener('click', () => setPower(false));
+      document.body.appendChild(bar);
+    }
+    bar.querySelector('span').textContent = 'All sessions finished. Shutting down in ' + sdState.countdown + 's';
+  }
+  async function setPower(on) {
+    try { paintPower(await window.api.rlShutdownSet(on)); } catch {}
+    toast(on ? 'Relay will shut down the PC when all sessions finish' : 'Shutdown cancelled');
+  }
+  function wirePower() {
+    const b = $('sm-power'); if (!b || !window.api.rlShutdownSet) return;
+    b.addEventListener('click', () => setPower(!sdState.armed));
+    window.api.onRlShutdownState((st) => {
+      if (st && st.armed && !sdState.armed) toast('Relay will shut down the PC when all sessions finish');
+      paintPower(st);
+    });
+    window.api.rlShutdownGet().then(paintPower).catch(() => {});
+  }
+
   // ------------------------------------------------------------------ menus
   let lastMenu = null; // the menu just picked from: a follow-up menu (New chat with) opens in the same place
   function menu(anchor, items, below) {
@@ -2116,6 +2152,7 @@
     setupFileDrop();
     $('sm-gear2').addEventListener('click', () => openSettings());
     $('sm-upd').addEventListener('click', (e) => installUpd(e.currentTarget)); paintUpd();
+    wirePower();
     if ($('sm-gear')) $('sm-gear').addEventListener('click', () => openSettings());   // shown when there is no custom title bar (macOS)
     $('sm-bar').addEventListener('click', (e) => {
       const t = e.target.closest('.sm-tab'); if (t) setMode(t.dataset.v);

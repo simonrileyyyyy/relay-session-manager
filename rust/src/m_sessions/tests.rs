@@ -193,10 +193,10 @@ fn trash_synthetic_sessions() {
     let id = uuid::Uuid::new_v4().to_string();
     let f = dir.join(format!("{id}.jsonl"));
     std::fs::write(&f, user("u1", None, "to be trashed", "C:\\synthetic\\trash", "2026-01-01T00:00:00Z")).unwrap();
-    let r = handle("cl-trash-sessions", &Args(vec![json!([id.clone(), "not-an-id"])])).unwrap().unwrap();
+    let r = handle("cl-trash-sessions", &Args(vec![json!([id.clone(), "..\\escape"])])).unwrap().unwrap();
     assert_eq!(r, json!({ "trashed": 1 }));
     assert!(!f.exists());
-    let r = handle("cl-trash-sessions", &Args(vec![json!(["x"])])).unwrap().unwrap();
+    let r = handle("cl-trash-sessions", &Args(vec![json!(["../x", "a/b", ""])])).unwrap().unwrap();
     assert_eq!(r, json!({ "error": "no sessions" }));
 }
 

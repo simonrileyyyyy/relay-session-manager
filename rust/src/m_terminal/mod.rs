@@ -11,6 +11,7 @@ mod activity;
 mod db;
 mod mcp;
 pub(crate) mod output;
+mod peers;
 mod shell;
 mod signals;
 mod transcript;
@@ -519,6 +520,7 @@ fn on_exit(s: &Arc<Session>, exit_code: i64, signal: Option<String>) {
         (s.current_id(&st), st.stop_requested)
     };
     mcp::shutdown_server(&real_id);
+    peers::forget(&s.launch_id);
     // the last output goes out before the exit
     s.out.close();
     // The page tells "the user ended this" from "this died" by the signal and the
@@ -810,7 +812,7 @@ fn open_terminal(session_id: &str, project_path_v: &Value, is_new: bool, options
     let is_claude = runtime_id.as_deref() == Some(signals::DEFAULT_HARNESS);
 
     // The harness builds the argv (quoted below for the shell).
-    let cli_args: Vec<String> = match harness {
+    let mut cli_args: Vec<String> = match harness {
         None => vec![],
         Some(h) => {
             let opts = json!({ "sessionId": session_id, "isNew": start_fresh, "options": so });
@@ -820,6 +822,14 @@ fn open_terminal(session_id: &str, project_path_v: &Value, is_new: bool, options
             }
         }
     };
+
+    // Relay's own MCP server: lets the session see the other sessions and arm the shutdown switch
+    if is_claude {
+        if let Some(cfg) = peers::config_for(session_id) {
+            cli_args.push("--mcp-config".into());
+            cli_args.push(cfg);
+        }
+    }
 
     // Shell from the settings. WSL only for plain terminals: session data lives on Windows.
     let requested = shell::resolve_shell(&effective_profile_id(&project_path));
@@ -1217,6 +1227,8 @@ pub fn handle(ch: &str, a: &Args) -> Option<R> {
         "get-active-sessions" => ok(active_sessions()),
         "get-active-terminals" => ok(active_terminals()),
         "get-shell-profiles" => ok(shell::refresh_shell_profiles()),
+        "rl-shutdown-set" => ok(peers::set_armed(a.bool(0))),
+        "rl-shutdown-get" => ok(peers::shutdown_state()),
         "mcp-diff-response" => {
             mcp::resolve_pending_diff(&a.str(0), &a.str(1), &a.str(2), a.val(3));
             ok(Value::Null)

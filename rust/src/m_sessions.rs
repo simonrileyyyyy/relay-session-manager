@@ -134,7 +134,8 @@ fn get_projects(show_archived: bool) -> Vec<Value> {
 }
 
 fn trash_sessions(ids: &Value) -> R {
-    let re = regex::Regex::new("(?i)^[0-9a-f-]{36}$").unwrap();
+    // any plain id (no path characters): an odd id must still leave the index
+    let re = regex::Regex::new("^[A-Za-z0-9_-]{1,128}$").unwrap();
     let mut want: Vec<String> = vec![];
     for x in ids.as_array().into_iter().flatten() {
         let s = io::js_string(x);
