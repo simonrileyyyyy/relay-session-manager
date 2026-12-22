@@ -35,6 +35,14 @@ VIAddVersionKey LegalCopyright ""
 ; icon in between would remember an empty one.
 !macro Put FILE AS
   Delete "$INSTDIR\${AS}.old"
+  ; several updates without closing Relay, or several of it open: that one is in use as well
+  ${For} $9 2 9
+    Delete "$INSTDIR\${AS}.old$9"
+    ${If} ${FileExists} "$INSTDIR\${AS}.old"
+    ${AndIfNot} ${FileExists} "$INSTDIR\${AS}.old$9"
+      Rename "$INSTDIR\${AS}.old" "$INSTDIR\${AS}.old$9"
+    ${EndIf}
+  ${Next}
   File "/oname=${AS}.new" "${FILE}"
   Delete "$INSTDIR\${AS}"
   ${If} ${FileExists} "$INSTDIR\${AS}"
@@ -109,10 +117,13 @@ Section "Uninstall"
     Abort
   ${EndIf}
   Delete "$INSTDIR\${NAME}.exe.old"
+  Delete "$INSTDIR\${NAME}.exe.old?"
   Delete "$INSTDIR\conpty.dll"
   Delete "$INSTDIR\conpty.dll.old"
+  Delete "$INSTDIR\conpty.dll.old?"
   Delete "$INSTDIR\OpenConsole.exe"
   Delete "$INSTDIR\OpenConsole.exe.old"
+  Delete "$INSTDIR\OpenConsole.exe.old?"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   ReadEnvStr $0 "RELAY_TEST_INSTALL"

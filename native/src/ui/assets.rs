@@ -68,7 +68,6 @@ fn own(path: &str) -> Option<&'static [u8]> {
         "ui/trash.svg" => include_bytes!("../../assets/icons-ui/trash.svg"),
         "ui/x.svg" => include_bytes!("../../assets/icons-ui/x.svg"),
         "ui/restore.svg" => include_bytes!("../../assets/icons-ui/restore.svg"),
-        "ui/power.svg" => include_bytes!("../../assets/icons-ui/power.svg"),
         _ => return None,
     })
 }

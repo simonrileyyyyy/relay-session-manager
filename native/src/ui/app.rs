@@ -1536,7 +1536,6 @@ impl Relay {
                 }))
         };
         let thumb = div().absolute().top(px(3.)).left(px(3. + 92. * at)).w(px(92.)).h(px(32.)).rounded(px(4.)).bg(theme::paper());
-        let armed = self.power["armed"].as_bool() == Some(true);
         let id = s.id.clone();
         div().flex_none().h(px(90.)).px(px(24.)).flex().items_center().gap(px(10.))
             .child(div().flex_1().min_w_0().child(div().truncate().heading(px(28.)).text_color(theme::t1()).child(theme::up(&s.title)))
@@ -1546,11 +1545,6 @@ impl Relay {
                 let id = id.clone();
                 if t.busy.contains(&id) { t.confirm("Stop this session?", "It is still working. You can open the chat again later.", "Stop", move |t, w, cx| t.stop(id, w, cx), cx); } else { t.stop(id, window, cx); }
             }))))
-            .child(Self::square("power", "power").when(armed, |d| d.bg(theme::accent())).on_click(cx.listener(move |t, _, _, cx| {
-                let job = ask(cx, "rl-shutdown-set", vec![json!(!armed)]);
-                cx.spawn(async move |this, cx| { let r = job.await; let _ = this.update(cx, |t, cx| { if r.is_object() { t.power = r; } cx.notify(); }); }).detach();
-                t.say(if armed { "The PC stays on" } else { "The PC shuts down when all sessions finish" }, cx);
-            })))
     }
     fn loading(o: &Open) -> impl IntoElement {
         let secs = o.started.elapsed().as_secs();
