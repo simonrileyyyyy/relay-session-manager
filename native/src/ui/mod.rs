@@ -2,14 +2,18 @@
 // conversation, terminal.rs its terminal, theme.rs the look.
 mod app;
 mod assets;
+mod bricks;
 mod card;
 mod chat;
+mod crew;
 mod files;
+mod keys;
 mod kit;
+mod links;
 mod menu;
 mod office;
 mod pages;
-mod panel;
+mod panel; mod pasted;
 mod projects;
 mod terminal;
 #[cfg(feature = "testing")]
@@ -61,6 +65,9 @@ pub fn run() {
             focus: !test,
             window_background: WindowBackgroundAppearance::Opaque,
             app_id: Some("relay-native".into()),
+            // a test window is in the background, where frames are held back: measure without that
+            #[cfg(feature = "testing")]
+            inactive_frame_interval: None,
             ..gpui_component::TitleBar::window_options()
         };
         let events = events.clone();

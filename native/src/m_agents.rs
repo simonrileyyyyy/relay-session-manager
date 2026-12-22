@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 struct Progress {
     size: u64,
     steps: u64,
+    /// what the agent used so far, counted the way Claude Code shows it
+    tokens: u64,
     last: Option<(String, String)>,
     first_at: Option<String>,
     last_at: Option<String>,
@@ -64,12 +66,16 @@ fn progress(file: &Path) -> Option<Progress> {
                     }
                     c.last_at = Some(ts);
                 }
-                if !contains(line, b"\"tool_use\"") {
+                if !contains(line, b"\"assistant\"") {
                     continue;
                 }
                 let Ok(o) = serde_json::from_slice::<Value>(line) else { continue };
                 if o.get("type").and_then(|t| t.as_str()) != Some("assistant") {
                     continue;
+                }
+                if let Some(u) = o.pointer("/message/usage") {
+                    let n: u64 = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().filter_map(|k| u.get(*k)?.as_u64()).sum();
+                    if n > 0 { c.tokens = n; }
                 }
                 for b in o.pointer("/message/content").and_then(|v| v.as_array()).into_iter().flatten() {
                     if b.get("type").and_then(|t| t.as_str()) != Some("tool_use") {
@@ -129,10 +135,16 @@ fn agents_in(dir: &Path) -> Vec<Value> {
         if tool.is_empty() {
             continue;
         }
-        let p = progress(&dir.join(format!("agent-{agent}.jsonl"))).unwrap_or_default();
+        let file = dir.join(format!("agent-{agent}.jsonl"));
+        let p = progress(&file).unwrap_or_default();
+        // seconds since anything was written for it: one left over from before a restart is not running
+        let idle = [e.path(), file].iter().filter_map(|f| fs::metadata(f).ok()?.modified().ok()?.elapsed().ok()).min().map(|d| d.as_secs());
+        let secs = p.first_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| (chrono::Utc::now().timestamp() - t.timestamp()).max(0));
+        let finished = ["finished", "stoppedByUser"].iter().any(|k| meta.get(*k).and_then(|v| v.as_bool()) == Some(true));
         out.push(json!({
             "agentId": agent, "toolUseId": tool, "type": s("agentType"), "description": s("description"),
-            "model": s("model"), "finished": meta.get("finished").and_then(|v| v.as_bool()).unwrap_or(false),
+            "model": s("model"), "finished": finished,
+            "stopped": meta.get("stoppedByUser").and_then(|v| v.as_bool()).unwrap_or(false), "tokens": p.tokens, "idle": idle, "secs": secs,
             "depth": meta.get("spawnDepth").and_then(|v| v.as_i64()).unwrap_or(1),
             "steps": p.steps, "last": p.last.map(|(name, what)| json!({ "name": name, "what": what })),
             "startedAt": p.first_at, "updatedAt": p.last_at,

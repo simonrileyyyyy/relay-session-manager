@@ -297,6 +297,8 @@ fn session_changes_from_file_history() {
     let created = proj.join("new.txt");
     std::fs::write(&edited, "one\ntwo-changed\nthree\n").unwrap();
     std::fs::write(&created, "fresh\n").unwrap();
+    // the latest change comes first
+    std::fs::File::options().write(true).open(&edited).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60)).unwrap();
     let id = uuid::Uuid::new_v4().to_string();
     let hist = root.join("claude").join("file-history").join(&id);
     std::fs::create_dir_all(&hist).unwrap();
@@ -316,11 +318,11 @@ fn session_changes_from_file_history() {
     let r = crate::m_transcript::session_changes(&id);
     let files = r["files"].as_array().unwrap();
     assert_eq!(files.len(), 2, "{r}");
-    assert_eq!(files[0]["rel"], json!("a.txt"));
-    assert_eq!(files[0]["kind"], json!("edited"));
-    assert_eq!(files[0]["added"], json!(1));
-    assert_eq!(files[0]["removed"], json!(1));
-    assert_eq!(files[1]["kind"], json!("new"));
+    assert_eq!(files[1]["rel"], json!("a.txt"));
+    assert_eq!(files[1]["kind"], json!("edited"));
+    assert_eq!(files[1]["added"], json!(1));
+    assert_eq!(files[1]["removed"], json!(1));
+    assert_eq!(files[0]["kind"], json!("new"));
     assert_eq!(r["last"]["n"], json!(2));
     let o = crate::m_transcript::handle("rl-change-original", &Args(vec![json!(id), json!(edited.to_string_lossy())])).unwrap().unwrap();
     assert_eq!(o, json!({ "text": "one\ntwo\nthree\n" }));

@@ -48,12 +48,17 @@ pub struct TermView {
     dragging: bool,
     /// the link under the mouse: row on screen, columns, text
     link: Option<(usize, usize, usize, String)>,
+    /// the rows the mouse was on last, and the real paths in them
+    paths: ([String; 3], Vec<(usize, usize, String)>),
     scroll_rest: f32,
     marked: Option<String>,
     /// the program is attached and wants to know the size
     pub ready: bool,
     pub closed: bool,
     pub got_output: bool,
+    pub claude: bool,
+    /// what was pasted here last: Claude's box only shows labels for long texts
+    pub pastes: Vec<String>,
     /// goes up with every piece of output
     pub rev: u64,
 }
@@ -143,6 +148,25 @@ struct Piece { row: usize, col: usize, text: String, fg: Hsla, bold: bool, itali
 struct Fill { row: usize, col: usize, len: usize, color: Hsla }
 struct Frame { pieces: Vec<Piece>, fills: Vec<Fill>, cursor: Option<(usize, usize, CursorShape)> }
 
+/// The lines of a message box `cols` wide as they were written: where Claude broke a line because it was full, there is no line break.
+/// Each line comes with the width it takes.
+fn unwrapped(lines: &[(String, usize)], cols: usize) -> String {
+    let full = cols.saturating_sub(3);
+    let mut out = String::new();
+    for (i, (l, _)) in lines.iter().enumerate() {
+        if i > 0 {
+            let (last, w) = &lines[i - 1];
+            let next = l.split(' ').next().unwrap_or("").chars().count();
+            let word = last.rsplit(' ').next().unwrap_or("").chars().count();
+            if last.is_empty() || next == 0 || w + 1 + next < full { out.push('\n'); }
+            // one word longer than a line was cut, not broken at a space
+            else if *w + 1 < full || word + next <= full { out.push(' '); }
+        }
+        out.push_str(l);
+    }
+    out
+}
+
 impl TermView {
     pub fn new(id: String, cx: &mut Context<Self>) -> Self {
         let events = Proxy::default();
@@ -150,8 +174,8 @@ impl TermView {
         let term = Term::new(Config { scrolling_history: 10_000, ..Config::default() }, &Dim(size.0, size.1), events.clone());
         Self {
             id, term, events, parser: Processor::new(), focus: cx.focus_handle(), size,
-            cell: Size { width: px(8.), height: px(18.) }, origin: Point::default(), dragging: false, link: None, scroll_rest: 0.,
-            marked: None, ready: false, closed: false, got_output: false, rev: 0,
+            cell: Size { width: px(8.), height: px(18.) }, origin: Point::default(), dragging: false, link: None, paths: Default::default(), scroll_rest: 0.,
+            marked: None, ready: false, closed: false, got_output: false, claude: false, pastes: vec![], rev: 0,
         }
     }
 
@@ -183,6 +207,38 @@ impl TermView {
 
     /// The visible screen's rows as plain text (always the newest, wherever you scrolled).
     pub fn screen(&self) -> Vec<String> { self.rows(0) }
+    /// What is written in Claude's own message box and not sent yet; `None` when there is no box to read.
+    pub fn draft(&self) -> Option<String> {
+        let g = self.term.grid();
+        let all = self.rows(0);
+        let rules: Vec<usize> = (0..all.len()).filter(|i| super::app::is_rule(&all[*i])).collect();
+        let [.., top, end] = rules[..] else { return None };
+        let bash = all.get(top + 1)?.starts_with('!');
+        if end < top + 2 || !(bash || all[top + 1].starts_with('❯')) { return None; }
+        let cursor = g.cursor.point;
+        let (mut lines, mut faint, mut solid) = (vec![], false, false);
+        for l in top + 1..end {
+            let row = &g[Line(l as i32)];
+            let (mut s, mut w) = (String::new(), 0);
+            for c in 2..g.columns() {
+                let cell = &row[Column(c)];
+                if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) { continue; }
+                // the hint in an empty box, and what Claude suggests behind your text, are faint
+                if cell.flags.contains(Flags::DIM) { faint |= cell.c != ' '; continue; }
+                let here = cursor.line.0 == l as i32 && cursor.column.0 == c || cell.flags.contains(Flags::INVERSE);
+                if cell.c != ' ' { if !here { solid = true; } w = c - 1; s.push(cell.c); s.extend(cell.zerowidth().into_iter().flatten()); }
+                else { s.push(' '); }
+            }
+            // a space you typed last shows only by where the cursor is
+            let kept = s.trim_end().len();
+            let gap = if l + 1 == end && cursor.line.0 == l as i32 { cursor.column.0.saturating_sub(2 + w) } else { 0 };
+            s.truncate(kept);
+            if kept > 0 { s.push_str(&" ".repeat(gap.min(1))); }
+            lines.push((s, w));
+        }
+        if faint && !solid { lines.clear(); }
+        Some(format!("{}{}", if bash { "!" } else { "" }, unwrapped(&lines, g.columns())))
+    }
     /// The screen plus `extra` rows of the scrollback above it.
     pub fn rows(&self, extra: usize) -> Vec<String> {
         let g = self.term.grid();
@@ -227,6 +283,7 @@ impl TermView {
     pub fn selected(&self) -> Option<String> { self.term.selection_to_string().filter(|s| !s.is_empty()) }
 
     pub fn paste(&mut self, text: &str) {
+        if text.len() > 300 || text.contains('\n') { if self.pastes.len() >= 20 { self.pastes.remove(0); } self.pastes.push(text.into()); }
         let t = text.replace("\r\n", "\r").replace('\n', "\r");
         if self.term.mode().contains(TermMode::BRACKETED_PASTE) {
             // the end marker inside pasted text would let it break out of the paste
@@ -234,7 +291,7 @@ impl TermView {
         } else { self.send(&t); }
     }
     fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else { return };
+        let Some(item) = super::pasted::clipboard(cx) else { return };
         if let Some(t) = item.text().filter(|t| !t.is_empty()) { self.paste(&t); }
         else if item.entries().iter().any(|e| matches!(e, ClipboardEntry::Image(_))) {
             self.send("\x1bv"); // Claude Code's key for attaching the clipboard's picture
@@ -327,10 +384,13 @@ impl TermView {
     fn mouse_move(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if !self.dragging || e.pressed_button != Some(MouseButton::Left) {
             let (p, _) = self.at(e.position);
-            let row = &self.term.grid()[p.line];
-            let chars: Vec<char> = (0..self.size.0).map(|c| row[Column(c)].c).collect();
+            let g = self.term.grid();
+            let row = |l: i32| -> String { if l < -(g.history_size() as i32) || l >= self.size.1 as i32 { return String::new(); } (0..self.size.0).map(|c| g[Line(l)][Column(c)].c).collect() };
+            let rows = [-1, 0, 1].map(|d| row(p.line.0 + d));
+            let chars: Vec<char> = rows[1].chars().collect();
+            if self.paths.0 != rows { self.paths = (rows.clone(), super::links::in_rows([&rows[0], &rows[1], &rows[2]], self.size.0)); }
             let at = (p.line.0 + self.term.grid().display_offset() as i32) as usize;
-            let new = link_at(&chars, p.column.0).map(|(a, b, t)| (at, a, b, t));
+            let new = self.paths.1.iter().find(|l| (l.0..l.1).contains(&p.column.0)).cloned().or_else(|| link_at(&chars, p.column.0)).map(|(a, b, t)| (at, a, b, t));
             if new != self.link { self.link = new; cx.notify(); }
             return;
         }
@@ -364,8 +424,11 @@ impl TermView {
         cx.notify();
     }
 
-    fn key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let (k, m) = (e.keystroke.key.as_str(), e.keystroke.modifiers);
+    fn key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) { self.press(&e.keystroke, cx); }
+    pub fn press(&mut self, e: &Keystroke, cx: &mut Context<Self>) {
+        let (k, m) = (e.key.as_str(), e.modifiers);
+        // Claude's "send now"; for the others it is a new line
+        if self.claude && k == "enter" && m.control && !m.shift && !m.alt { self.typed("\x1b[13;5u", cx); cx.stop_propagation(); return; }
         let cmd = if cfg!(target_os = "macos") { m.platform } else { m.control };
         if !m.alt && ((cmd && k == "v") || (m.shift && !m.control && k == "insert")) { self.paste_clipboard(cx); cx.stop_propagation(); return; }
         if !m.alt && cmd && k == "c" {
@@ -379,7 +442,7 @@ impl TermView {
             self.term.scroll_display(if k == "pageup" { Scroll::PageUp } else { Scroll::PageDown });
             cx.notify(); cx.stop_propagation(); return;
         }
-        if let Some(s) = key_bytes(k, &m, e.keystroke.key_char.as_deref(), self.term.mode().contains(TermMode::APP_CURSOR)) {
+        if let Some(s) = key_bytes(k, &m, e.key_char.as_deref(), self.term.mode().contains(TermMode::APP_CURSOR)) {
             self.typed(&s, cx);
             cx.stop_propagation();
         }
@@ -526,6 +589,14 @@ mod tests {
     use super::*;
     use core::prelude::v1::test; // gpui has a macro of the same name
     fn m(c: bool, s: bool, a: bool) -> Modifiers { Modifiers { control: c, shift: s, alt: a, ..Default::default() } }
+    #[test]
+    fn broken_lines_are_joined_again() {
+        let u = |v: &[&str], cols| unwrapped(&v.iter().map(|l| (l.to_string(), l.chars().count())).collect::<Vec<_>>(), cols);
+        assert_eq!(u(&["one", "two", "", "three"], 40), "one\ntwo\n\nthree");
+        assert_eq!(u(&["aaaa bbbb cccc", "dddddd"], 23), "aaaa bbbb cccc dddddd");
+        assert_eq!(u(&["aaaa bbbb cccc", "dddd"], 23), "aaaa bbbb cccc\ndddd");
+        assert_eq!(u(&["https://a.dev/one/tw", "o/three/four"], 23), "https://a.dev/one/two/three/four");
+    }
     #[test]
     fn links_under_the_mouse() {
         let at = |s: &str, word: &str| { let c: Vec<char> = s.chars().collect(); link_at(&c, s[..s.find(word).unwrap()].chars().count()).map(|x| x.2) };

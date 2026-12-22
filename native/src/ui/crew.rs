@@ -1,0 +1,198 @@
+//! Agents Claude has running: the list that stays by the message box, and the way to Claude Code's own list
+//! under its input (Down opens it, Enter shows an agent, Esc stops the one that is shown).
+use super::app::{typed_text, Relay};
+use super::backend::send;
+use super::theme::{self, *};
+use gpui::prelude::*;
+use gpui::{div, px, svg, pulsating_between, Animation, AnimationExt as _, AnyElement, AsyncApp, Context, SharedString, WeakEntity, Window};
+use serde_json::json;
+use std::time::Duration;
+
+/// A running agent, from the files Claude keeps for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live { pub tool: String, pub kind: String, pub desc: String, pub now: String, pub since: String, pub secs: u64, pub tokens: u64 }
+pub enum Do { Say(String), Stop }
+
+/// One line of Claude's list. The first is always "main", the chat itself.
+#[derive(Debug, PartialEq)]
+pub struct Row { pub picked: bool, pub shown: bool, pub over: bool }
+pub fn rows(screen: &[String]) -> Vec<Row> {
+    static ROW: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"^\s*(❯\s*)?([^\s\w❯>$#\-*])\s+(\S.*)$").unwrap());
+    let read = |l: &String| ROW.captures(l).map(|c| (c.get(1).is_some(), c[2].to_string(), c[3].trim().to_string()));
+    let Some(at) = screen.iter().rposition(|l| read(l).is_some_and(|r| (r.2 == "main" || r.2.starts_with("main  ")) && "●○◯⏺◉⬤".contains(&r.1))) else { return vec![] };
+    screen[at..].iter().map_while(read).map(|(picked, dot, text)| Row { picked, shown: "●⏺◉⬤".contains(&dot), over: ["stopped ·", "done ·", "failed ·"].iter().any(|w| text.contains(w)) }).collect()
+}
+/// The name on the edge of the input while an agent is shown.
+pub fn tag(screen: &[String]) -> Option<String> {
+    screen.iter().rev().filter(|l| l.contains("──")).nth(1).map(|l| l.trim().trim_matches('─').trim().to_string()).filter(|t| !t.is_empty() && !t.contains("──"))
+}
+fn same(tag: &str, desc: &str) -> bool {
+    let (t, d) = (tag.trim(), desc.split_whitespace().collect::<Vec<_>>().join(" "));
+    match t.strip_suffix('…') { Some(t) => !t.is_empty() && d.starts_with(t.trim_end()), None => t == d }
+}
+pub fn short(n: u64) -> String { if n < 1000 { n.to_string() } else if n < 1_000_000 { format!("{}k", (n + 500) / 1000) } else { format!("{:.1}M", n as f64 / 1e6) } }
+fn time(s: u64) -> String { if s < 60 { format!("{s}s") } else if s < 3600 { format!("{}m {:02}s", s / 60, s % 60) } else { format!("{}h {:02}m", s / 3600, s / 60 % 60) } }
+
+/// Works Claude's list for one session, always looking at the screen before the next key.
+pub struct Hand { pub id: String, pub this: WeakEntity<Relay>, pub cx: AsyncApp }
+impl Hand {
+    async fn wait(&self, ms: u64) { self.cx.background_executor().timer(Duration::from_millis(ms)).await }
+    fn put(&self, s: &str) { send("terminal-input", vec![json!(self.id), json!(s)]) }
+    fn screen(&self) -> Vec<String> { self.this.read_with(&self.cx, |t, cx| t.rows(&self.id, cx)).unwrap_or_default() }
+    async fn until(&self, ms: u64, ok: impl Fn(&[String]) -> bool) -> bool {
+        for _ in 0..ms / 50 { if ok(&self.screen()) { return true; } self.wait(50).await; }
+        false
+    }
+    async fn show(&self, n: usize) -> bool {
+        let picked = |s: &[String]| rows(s).iter().position(|r| r.picked);
+        if picked(&self.screen()).is_none() { self.put("\x1b[B"); if !self.until(1200, |s| picked(s).is_some()).await { return false; } }
+        for _ in 0..80 {
+            let s = self.screen();
+            let Some(at) = picked(&s) else { return false };
+            if at == n {
+                self.put("\r");
+                return self.until(1500, |s| rows(s).get(n).is_some_and(|r| r.shown)).await;
+            }
+            self.put(if at < n { "\x1b[B" } else { "\x1b[A" });
+            if !self.until(1000, |s| picked(s).is_some_and(|p| p != at)).await { return false; }
+        }
+        false
+    }
+    /// Takes the cursor out of the list, back to the input.
+    async fn leave(&self) { if rows(&self.screen()).iter().any(|r| r.picked) { self.put("\x1b"); self.until(800, |s| !rows(s).iter().any(|r| r.picked)).await; } }
+    /// Back to the chat itself, if an agent is shown.
+    pub async fn home(&self) -> bool {
+        let away = |s: &[String]| rows(s).iter().skip(1).any(|r| r.shown);
+        for _ in 0..3 { if !away(&self.screen()) { break; } self.show(0).await; }
+        self.leave().await;
+        !away(&self.screen())
+    }
+    /// `nth`: which of the running agents it is, oldest first.
+    pub async fn agent(&self, desc: &str, nth: usize, what: Do) -> Result<(), &'static str> {
+        let list = rows(&self.screen());
+        if list.is_empty() { return Err("Claude's list of agents is not on the screen. Try it in the Terminal view."); }
+        // Claude renames agents in its list while they work, but the edge of the input keeps the real name
+        let live: Vec<usize> = (1..list.len()).filter(|i| !list[*i].over).collect();
+        let first = live.get(nth).copied();
+        let mut found = false;
+        for n in first.into_iter().chain(live.into_iter().filter(|i| Some(*i) != first)) {
+            if self.show(n).await && self.until(500, |s| tag(s).is_some_and(|t| same(&t, desc))).await { found = true; break; }
+        }
+        let out = if !found { Err("That agent is not running any more") } else { self.leave().await; match what {
+            Do::Stop if self.until(600, |s| s.iter().rev().take(24).any(|l| l.contains("esc to stop"))).await => {
+                self.put("\x1b");
+                if self.until(3000, |s| rows(s).iter().skip(1).find(|r| r.shown).is_none_or(|r| r.over)).await { Ok(()) } else { Err("The agent did not stop. Try it in the Terminal view.") }
+            }
+            Do::Stop => Err("That agent is already done"),
+            Do::Say(text) => {
+                self.put(&if text.contains('\n') { format!("\x1b[200~{}\x1b[201~", text.replace("\x1b[201~", "").replace('\n', "\r")) } else { text.clone() });
+                self.wait(250).await;
+                let start: String = text.lines().next().unwrap_or("").chars().take(16).collect();
+                let mut sent = false;
+                for _ in 0..4 { self.put("\r"); if self.until(900, |s| !typed_text(s).starts_with(start.trim())).await { sent = true; break; } }
+                if sent { Ok(()) } else { Err("The message may not have been sent. Check it in the Terminal view.") }
+            }
+        } };
+        self.home().await;
+        out
+    }
+    /// Claude asks for the keys twice.
+    pub async fn stop_all(&self) {
+        self.leave().await;
+        for _ in 0..2 { self.put("\x18"); self.wait(100).await; self.put("\x0b"); self.wait(500).await; }
+        self.home().await;
+    }
+}
+
+impl Relay {
+    pub fn crew(&self, id: &str, cx: &gpui::App) -> Vec<Live> {
+        self.open.get(id).filter(|o| o.closed.is_none()).map(|o| o.chat.read(cx).crew(o.started.elapsed())).unwrap_or_default()
+    }
+    pub fn crew_do(&mut self, id: String, agent: Option<Live>, what: Do, window: &mut Window, cx: &mut Context<Self>) {
+        if self.crewing.is_some() { return self.say("One moment, still busy with the last one", cx); }
+        if self.asks(&id, cx) { return self.say("Answer Claude's question first", cx); }
+        let nth = agent.as_ref().and_then(|a| self.crew(&id, cx).iter().position(|l| l.tool == a.tool)).unwrap_or(0);
+        self.crewing = Some(id.clone());
+        cx.notify();
+        let told = match &what { Do::Say(t) => Some(t.clone()), Do::Stop => None };
+        cx.spawn_in(window, async move |this, cx| {
+            let hand = Hand { id: id.clone(), this: this.clone(), cx: (**cx).clone() };
+            let r = match &agent { Some(a) => hand.agent(&a.desc, nth, what).await, None => { hand.stop_all().await; Ok(()) } };
+            log::info!("[agents] {} {}: {r:?}", if told.is_some() { "message" } else { "stop" }, agent.as_ref().map(|a| a.desc.as_str()).unwrap_or("all"));
+            let _ = this.update_in(cx, |t, window, cx| {
+                t.crewing = None;
+                match (r, told) {
+                    (Err(e), told) => {
+                        if let Some(text) = told.filter(|_| t.active.as_ref() == Some(&id) && t.composer.read(cx).value().is_empty()) { t.composer.update(cx, |c, cx| c.set_value(text, window, cx)); }
+                        t.say(e, cx);
+                    }
+                    (Ok(_), Some(text)) => if let (Some(o), Some(a)) = (t.open.get(&id), &agent) { o.chat.update(cx, |c, cx| c.told(&a.desc, &text, cx)); }
+                    (Ok(_), None) => t.say(agent.as_ref().map(|a| format!("Stopped {}", a.desc)).unwrap_or("Stopped all agents".into()), cx),
+                }
+                if let Some(o) = t.open.get(&id) { o.chat.update(cx, |c, cx| c.poll_agents(cx)); }
+                cx.notify();
+            });
+        }).detach();
+    }
+    /// Who the next message goes to: `None` is Claude.
+    pub fn talk_to(&mut self, a: Option<Live>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.active.clone() else { return };
+        let name = match &a { Some(a) => a.desc.clone(), None => self.find(&id).map(|s| super::app::agent_label(&s.runtime)).unwrap_or("Claude").to_string() };
+        let clicked = a.is_some();
+        self.to = a.map(|a| (id, a));
+        self.composer.update(cx, |c, cx| { c.set_placeholder(format!("Message {name}"), window, cx); if clicked { c.focus(window, cx); } });
+        cx.notify();
+    }
+    /// Below the message box, so it never scrolls away: a running agent costs credits.
+    pub fn crew_list(&self, id: &str, small: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let all = self.crew(id, cx);
+        if all.is_empty() { return None; }
+        let busy = self.crewing.as_deref() == Some(id);
+        let to = self.to.as_ref().filter(|t| t.0 == id).map(|t| t.1.tool.clone());
+        let n = all.len();
+        let sum = all.iter().map(|a| a.tokens).sum::<u64>();
+        let stop = |k: SharedString, word: &str| div().id(k).flex_none().px(px(7.)).h(px(22.)).flex().items_center().rounded(px(4.)).label(px(13.)).text_color(theme::t3()).map(|d| if busy { d.opacity(0.5) } else { d.cursor_pointer().hover(|s| s.bg(theme::plate3()).text_color(theme::danger())) }).child(theme::up(word));
+        let id = id.to_string();
+        let head = (n > 1).then(|| {
+            let id = id.clone();
+            div().flex().items_center().gap(px(10.)).h(px(28.)).pl(px(10.)).pr(px(4.)).child(div().label(px(14.)).text_color(theme::t2()).child(theme::up(&format!("{n} agents running"))))
+                .child(div().flex_1().text_size(px(13.)).text_color(theme::t4()).child(format!("{} tokens", short(sum))))
+                .child(stop("stop-all".into(), "Stop all").on_click(cx.listener(move |t, _, window, cx| t.crew_do(id.clone(), None, Do::Stop, window, cx))))
+        });
+        let list = all.into_iter().enumerate().map(|(i, a)| {
+            let (on, a1, a2, id) = (to.as_deref() == Some(&a.tool), a.clone(), a.clone(), id.clone());
+            div().id(("crew", i)).flex_none().h(px(32.)).pl(px(10.)).pr(px(4.)).flex().items_center().gap(px(9.)).rounded(px(5.)).cursor_pointer().when(on, |d| d.bg(theme::plate2())).hover(|s| s.bg(theme::plate2()))
+                .child(svg().path("ui/dia.svg").size(px(9.)).flex_none().text_color(theme::accent()).with_animation(("crew-beat", i), Animation::new(Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.35, 1.)), |v, t| v.opacity(t)))
+                .children((!small).then(|| div().flex_none().label(px(13.)).text_color(theme::t3()).child(theme::up(&a.kind))))
+                .child(div().min_w_0().truncate().text_size(px(15.)).text_color(theme::t1()).child(a.desc.clone()))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(theme::t4()).children((!small).then(|| a.now.clone())))
+                .child(div().flex_none().text_size(px(13.)).text_color(theme::t3()).child(if a.tokens > 0 { format!("{} | {}{}", time(a.secs), short(a.tokens), if small { "" } else { " tokens" }) } else { time(a.secs) }))
+                .child(stop(format!("stop {}", a.tool).into(), "Stop").on_click(cx.listener(move |t, _, window, cx| { cx.stop_propagation(); t.crew_do(id.clone(), Some(a1.clone()), Do::Stop, window, cx) })))
+                .on_click(cx.listener(move |t, _, window, cx| t.talk_to((!on).then(|| a2.clone()), window, cx)))
+        });
+        Some(div().flex_none().px(px(24.)).pb(px(12.)).mt(px(-8.)).flex().flex_col().children(head).child(div().id("crew").max_h(px(132.)).overflow_y_scroll().flex().flex_col().gap(px(1.)).children(list)).into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{rows, same, short, tag, time};
+    use core::prelude::v1::test;
+    fn lines(s: &str) -> Vec<String> { s.lines().map(String::from).collect() }
+    #[test]
+    fn reads_claudes_list() {
+        let s = lines("❯ count\n● Bash(sleep 55)\n───────────────── Wait one ─\n❯ Message @general-purpose…\n─────────────────────────────\n  enter to view · x to stop\n\n  ○ main\n  ● general-purpose  Sleeping 55 seconds   51s · ↓ 34.2k tokens · 2 queued\n❯ ○ general-purpose  Slow one   stopped · 13s · ↓ 34.2k tokens\n");
+        let r = rows(&s);
+        assert_eq!(r.len(), 3);
+        assert!(!r[0].shown && r[1].shown && !r[1].picked && r[2].picked && r[2].over && !r[1].over);
+        assert_eq!(tag(&s).as_deref(), Some("Wait one"));
+        let plain = lines("● main idea\n──────────\n❯ \n──────────\n  auto mode on · ↓ to manage");
+        assert!(rows(&plain).is_empty() && tag(&plain).is_none());
+    }
+    #[test]
+    fn names_and_numbers() {
+        assert!(same("Wait one", "Wait  one") && same("Look for unu…", "Look for unused code") && !same("Wait one", "Wait one more") && !same("…", "x"));
+        assert_eq!((short(950), short(34_200), short(1_250_000)), ("950".into(), "34k".into(), "1.2M".into()));
+        assert_eq!((time(9), time(75), time(3700)), ("9s".into(), "1m 15s".into(), "1h 01m".into()));
+    }
+}

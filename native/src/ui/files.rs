@@ -58,15 +58,44 @@ fn load_sound(p: &str) -> Result<Sound, String> {
 }
 fn clock(d: Duration) -> String { format!("{}:{:02}", d.as_secs() / 60, d.as_secs() % 60) }
 
-pub enum FilesEvent { Say(String), Ask(String) }
+pub enum FilesEvent { Say(String), Ask(String), Folder(String) }
 impl EventEmitter<FilesEvent> for Files {}
 
 #[derive(Clone, PartialEq, Debug)]
-struct Change { path: String, rel: String, kind: String, undo: bool, added: Option<u64>, removed: Option<u64> }
+struct Change { low: String, at: i64, path: String, rel: String, kind: String, undo: bool, added: Option<u64>, removed: Option<u64> }
 enum Body { Loading, Text(Entity<EditorState>), Diff(Entity<DiffState>), Image(PathBuf), Office(Vec<Block>), Sound(Sound), Note(String) }
 struct Doc { path: String, body: Body, saved: String, diff: bool }
 /// Naming a new file or folder, or renaming one.
-struct Naming { rel: String, kind: &'static str, input: Entity<InputState>, _sub: Subscription }
+struct Naming { at: Spot, kind: &'static str, input: Entity<InputState>, _sub: Subscription }
+
+/// A file or folder of the list, being dragged.
+#[derive(Clone)]
+struct Dragged { at: Spot, name: String, dir: bool }
+impl Dragged {
+    /// Dropping it there would change something and can work.
+    fn fits(&self, into: &Spot) -> bool {
+        let (a, b) = (low(&full(&self.at)), low(&full(into)));
+        low(&full(&(self.at.0.clone(), folder_of(&self.at.1).into()))) != b && !(self.dir && (a == b || b.starts_with(&format!("{a}/"))))
+    }
+}
+impl Render for Dragged {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px(px(10.)).h(px(28.)).flex().items_center().gap(px(8.)).rounded(px(4.)).bg(theme::plate3()).border_1().border_color(theme::line2()).font_family(theme::body()).text_size(px(15.)).text_color(theme::t1())
+            .child(Files::icon(if self.dir { "folder" } else { "file" }, theme::t3())).child(self.name.clone())
+    }
+}
+/// A place in the list: one of its folders, and the path inside it ("" is that folder itself).
+type Spot = (String, String);
+fn full(s: &Spot) -> String { Path::new(&s.0).join(&s.1).to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR) }
+/// A path written one way, to compare.
+fn low(p: &str) -> String { p.replace('\\', "/").trim_end_matches('/').to_lowercase() }
+fn folder_of(rel: &str) -> &str { rel.rsplit_once('/').map_or("", |(d, _)| d) }
+/// Where `p` is after `from` became `to`, if that touches it.
+fn moved_path(p: &str, from: &str, to: &str) -> Option<String> {
+    let n = |s: &str| s.replace('\\', "/").to_lowercase();
+    if n(p) == n(from) { return Some(to.into()); }
+    n(p).starts_with(&format!("{}/", n(from))).then(|| format!("{to}{}", &p[from.len()..]))
+}
 
 pub struct Files {
     sid: String,
@@ -76,11 +105,15 @@ pub struct Files {
     /// the path in the search box, once it is known to exist: is it a folder?
     typed: Option<(String, Option<u32>, bool)>,
     pub changes: Vec<Change>,
-    tree: HashMap<String, Vec<Value>>,
-    expanded: HashSet<String>,
+    /// other folders you added below, each on its own
+    extra: Vec<String>,
+    /// folders of the list that are closed
+    shut: HashSet<String>,
+    tree: HashMap<Spot, Vec<Value>>,
+    expanded: HashSet<Spot>,
     only_changed: bool,
     q: Entity<InputState>,
-    found: Option<(Vec<String>, Vec<Value>)>,
+    found: Option<(Vec<Spot>, Vec<Value>)>,
     asked: u32,
     tabs: Vec<String>,
     doc: Option<Doc>,
@@ -92,11 +125,11 @@ pub struct Files {
 }
 
 fn name_of(p: &str) -> &str { p.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(p) }
-fn same(a: &str, b: &str) -> bool { let n = |s: &str| s.replace('\\', "/").to_lowercase(); n(a) == n(b) }
+fn same(a: &str, b: &str) -> bool { low(a) == low(b) }
 fn changes_of(v: &Value) -> Vec<Change> {
     v["files"].as_array().into_iter().flatten().map(|f| {
         let g = |k: &str| f[k].as_str().unwrap_or("").to_string();
-        Change { path: g("path"), rel: g("rel"), kind: g("kind"), undo: f["canUndo"].as_bool() == Some(true), added: f["added"].as_u64(), removed: f["removed"].as_u64() }
+        Change { low: low(&g("path")), at: f["at"].as_i64().unwrap_or(0), path: g("path"), rel: g("rel"), kind: g("kind"), undo: f["canUndo"].as_bool() == Some(true), added: f["added"].as_u64(), removed: f["removed"].as_u64() }
     }).collect()
 }
 /// Old and new text as the patch the diff view reads.
@@ -123,14 +156,50 @@ impl Files {
             cx.subscribe_in(&q, window, |t, _, e: &InputEvent, window, cx| if matches!(e, InputEvent::PressEnter { .. }) { t.enter(window, cx); })];
         let saved = ask(cx, "get-setting", vec![json!("codeFolders")]);
         cx.spawn(async move |_, _| { let v = saved.await; let mut r = RECENT.write().unwrap(); if r.is_empty() { *r = v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).take(RECENTS).collect(); } }).detach();
-        Self { sid, home: root.clone(), root, typed: None, changes: vec![], tree: HashMap::new(), expanded: HashSet::new(), only_changed: false, q, found: None, asked: 0, tabs: vec![], doc: None, naming: None, armed: None, refreshing: false, asks: vec![], _subs: subs }
+        let (added, id) = (ask(cx, "get-setting", vec![json!("codeExtra")]), sid.clone());
+        cx.spawn(async move |this, cx| { let v = added.await; let _ = this.update(cx, |t, cx| { if t.extra.is_empty() { t.extra = v[&id].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect(); } cx.notify(); }); }).detach();
+        Self { extra: vec![], shut: HashSet::new(), sid, home: root.clone(), root, typed: None, changes: vec![], tree: HashMap::new(), expanded: HashSet::new(), only_changed: false, q, found: None, asked: 0, tabs: vec![], doc: None, naming: None, armed: None, refreshing: false, asks: vec![], _subs: subs }
     }
     fn say(&self, t: impl Into<String>, cx: &mut Context<Self>) { cx.emit(FilesEvent::Say(t.into())); }
     fn rel(&self, p: &str) -> String {
-        let (r, n) = (self.root.replace('\\', "/"), p.replace('\\', "/"));
-        if n.to_lowercase().starts_with(&format!("{}/", r.trim_end_matches('/').to_lowercase())) { n[r.trim_end_matches('/').len() + 1..].to_string() } else { p.to_string() }
+        let n = p.replace('\\', "/");
+        for r in self.roots() {
+            let r = r.trim_end_matches(['/', '\\']);
+            if n.get(r.len() + 1..).is_some() && low(&n).starts_with(&format!("{}/", low(r))) { return n[r.len() + 1..].to_string(); }
+        }
+        p.to_string()
     }
-    fn full(&self, rel: &str) -> String { Path::new(&self.root).join(rel).to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR) }
+    /// Every folder of the list, the main one first.
+    fn roots(&self) -> Vec<String> { std::iter::once(self.root.clone()).chain(self.extra.iter().cloned()).collect() }
+    /// Adds a folder below the others. The session may use it too.
+    fn add(&mut self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.roots().iter().any(|r| same(r, &dir)) { return self.say("That folder is already in the list", cx); }
+        self.extra.push(dir.clone());
+        self.keep(None, cx);
+        self.only_changed = false;
+        self.refreshing = false;
+        self.refresh(window, cx);
+        cx.emit(FilesEvent::Folder(dir));
+        cx.notify();
+    }
+    fn take_out(&mut self, dir: &str, cx: &mut Context<Self>) {
+        self.extra.retain(|r| r != dir);
+        self.shut.remove(dir);
+        self.tree.retain(|k, _| k.0 != dir);
+        self.expanded.retain(|k| k.0 != dir);
+        self.keep(None, cx);
+        cx.notify();
+    }
+    /// Remembers the added folders of this session.
+    fn keep(&self, old: Option<String>, cx: &mut Context<Self>) {
+        let (sid, dirs, now) = (self.sid.clone(), self.extra.clone(), ask(cx, "get-setting", vec![json!("codeExtra")]));
+        cx.spawn(async move |_, cx| {
+            let mut m = match now.await { Value::Object(m) => m, _ => Default::default() };
+            if let Some(o) = old { m.remove(&o); }
+            if dirs.is_empty() { m.remove(&sid); } else { m.insert(sid, json!(dirs)); }
+            let _ = cx.update(|cx| ask(cx, "set-setting", vec![json!("codeExtra"), Value::Object(m)]).detach());
+        }).detach();
+    }
 
     // ---------------------------------------------------------------- data
     /// Called every two seconds while the view is on screen.
@@ -138,10 +207,10 @@ impl Files {
         if self.refreshing { return; }
         self.refreshing = true;
         let changes = ask(cx, "rl-session-changes", vec![json!(self.sid)]);
-        let mut dirs: Vec<String> = vec![String::new()];
+        let mut dirs: Vec<Spot> = self.roots().into_iter().map(|r| (r, String::new())).collect();
         dirs.extend(self.expanded.iter().cloned());
-        let lists: Vec<_> = dirs.into_iter().map(|d| { let job = ask(cx, "list-project-directory", vec![json!(self.root), json!(d)]); (d, job) }).collect();
-        let root = self.root.clone();
+        dirs.retain(|d| !self.shut.contains(&d.0));
+        let lists: Vec<_> = dirs.into_iter().map(|d| { let job = ask(cx, "list-project-directory", vec![json!(d.0), json!(d.1)]); (d, job) }).collect();
         let open = self.doc.as_ref().map(|d| (d.path.clone(), ask(cx, "read-file-for-panel", vec![json!(d.path)])));
         cx.spawn_in(window, async move |this, cx| {
             let c = changes.await;
@@ -155,8 +224,9 @@ impl Files {
                 t.changes = new;
                 if t.changes.is_empty() { t.only_changed = false; }
                 // another folder was opened meanwhile: these lists are the old one's
-                for (d, r) in got.into_iter().filter(|_| t.root == root) {
-                    if let Some(l) = r["entries"].as_array() { t.tree.insert(d, l.clone()); } else if !d.is_empty() { t.expanded.remove(&d); t.tree.remove(&d); }
+                let roots = t.roots();
+                for (d, r) in got.into_iter().filter(|(d, _)| roots.contains(&d.0)) {
+                    if let Some(l) = r["entries"].as_array() { t.tree.insert(d, l.clone()); } else if d.1.is_empty() { t.tree.insert(d, vec![]); } else { t.expanded.remove(&d); t.tree.remove(&d); }
                 }
                 // the open file changed on disk: show it, unless you are in the middle of an edit
                 if let Some((p, v)) = disk {
@@ -183,15 +253,21 @@ impl Files {
             }).detach();
             return cx.notify();
         }
-        let root = self.root.clone();
+        let roots = self.roots();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(180)).await;
-            let Ok(Some((names, text))) = this.update(cx, |t, cx| (t.asked == n).then(|| (ask(cx, "rl-find-files", vec![json!(root), json!(q)]), ask(cx, "rl-grep", vec![json!(root), json!(q), Value::Null])))) else { return };
-            let names = names.await;
-            let text = text.await;
+            let Ok(Some(jobs)) = this.update(cx, |t, cx| (t.asked == n).then(|| roots.into_iter().map(|r| (ask(cx, "rl-find-files", vec![json!(r), json!(q)]), ask(cx, "rl-grep", vec![json!(r), json!(q), Value::Null]), r)).collect::<Vec<_>>())) else { return };
+            let l = |v: Value| v["files"].as_array().cloned().unwrap_or_default();
+            let (mut names, mut text): (Vec<Spot>, Vec<Value>) = Default::default();
+            for (i, (a, b, r)) in jobs.into_iter().enumerate() {
+                names.extend(l(a.await).iter().filter_map(|x| x.as_str()).take(40).map(|x| (r.clone(), x.to_string())));
+                for mut f in l(b.await) {
+                    if i > 0 { f["rel"] = json!(format!("{}/{}", name_of(&r), f["rel"].as_str().unwrap_or(""))); }
+                    text.push(f);
+                }
+            }
             let _ = this.update(cx, |t, cx| if t.asked == n {
-                let l = |v: &Value| v["files"].as_array().cloned().unwrap_or_default();
-                t.found = Some((l(&names).iter().filter_map(|x| x.as_str().map(String::from)).take(40).collect(), l(&text)));
+                t.found = Some((names, text));
                 cx.notify();
             });
         }).detach();
@@ -200,7 +276,7 @@ impl Files {
     fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((p, line, dir)) = self.typed.clone() { return if dir { self.go(p, window, cx) } else { self.pick(p, None, line, window, cx) }; }
         let Some((names, text)) = &self.found else { return };
-        if let Some(r) = names.first() { let p = self.full(r); return self.pick(p, None, None, window, cx); }
+        if let Some(r) = names.first() { let p = full(r); return self.pick(p, None, None, window, cx); }
         if let Some(p) = text.first().and_then(|f| f["path"].as_str()).map(String::from) { let l = text[0]["matches"][0]["line"].as_u64().map(|l| l as u32); self.pick(p, None, l, window, cx); }
     }
     /// Shows another folder in the list. Open files stay open, and the session keeps working where it was.
@@ -216,18 +292,20 @@ impl Files {
                 r.truncate(RECENTS);
                 ask(cx, "set-setting", vec![json!("codeFolders"), json!(*r)]).detach();
             }
-            self.root = dir;
-            self.tree.clear();
-            self.expanded.clear();
+            let old = std::mem::replace(&mut self.root, dir.clone());
+            self.tree.retain(|k, _| k.0 != old);
+            self.expanded.retain(|k| k.0 != old);
+            self.shut.remove(&dir);
+            if self.extra.iter().any(|r| same(r, &dir)) { self.extra.retain(|r| !same(r, &dir)); self.keep(None, cx); }
         }
         self.refresh(window, cx);
         cx.notify();
     }
-    fn choose(&mut self, dir: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn choose(&mut self, dir: bool, add: bool, window: &mut Window, cx: &mut Context<Self>) {
         let job = ask(cx, if dir { "browse-folder" } else { "cl-pick-files" }, vec![]);
         cx.spawn_in(window, async move |this, cx| {
             let r = job.await;
-            let _ = this.update_in(cx, |t, window, cx| if dir { if let Some(p) = r.as_str() { t.go(p.to_string(), window, cx); } } else {
+            let _ = this.update_in(cx, |t, window, cx| if dir { if let Some(p) = r.as_str() { if add { t.add(p.to_string(), window, cx) } else { t.go(p.to_string(), window, cx) } } } else {
                 for p in r.as_array().into_iter().flatten().filter_map(|x| x.as_str()) { t.pick(p.to_string(), None, None, window, cx); }
             });
         }).detach();
@@ -235,10 +313,11 @@ impl Files {
     /// The menu under the folder's name.
     fn places(&self, me: Entity<Self>) -> PopupMenu {
         let to = |label: String, dir: String| { let me = me.clone(); PopupMenuItem::new(label).icon("folder").on_click(move |_, window, cx| me.update(cx, |t, cx| t.go(dir.clone(), window, cx))) };
-        let (a, b) = (me.clone(), me.clone());
+        let (a, b, c) = (me.clone(), me.clone(), me.clone());
         let mut m = PopupMenu::default()
-            .item(PopupMenuItem::new("Open folder…").on_click(move |_, window, cx| a.update(cx, |t, cx| t.choose(true, window, cx))))
-            .item(PopupMenuItem::new("Open file…").on_click(move |_, window, cx| b.update(cx, |t, cx| t.choose(false, window, cx))));
+            .item(PopupMenuItem::new("Open folder…").on_click(move |_, window, cx| a.update(cx, |t, cx| t.choose(true, false, window, cx))))
+            .item(PopupMenuItem::new("Add folder below…").on_click(move |_, window, cx| c.update(cx, |t, cx| t.choose(true, true, window, cx))))
+            .item(PopupMenuItem::new("Open file…").on_click(move |_, window, cx| b.update(cx, |t, cx| t.choose(false, false, window, cx))));
         if !same(&self.root, &self.home) { m = m.separator().item(to("Session folder".into(), self.home.clone()).icon("back")); }
         m = m.separator();
         for r in RECENT.read().unwrap().iter().filter(|r| !same(r, &self.root) && !same(r, &self.home)) { m = m.item(to(name_of(r).to_string(), r.clone())); }
@@ -307,7 +386,7 @@ impl Files {
     }
     pub fn empty(&self) -> bool { self.tree.is_empty() }
     /// The session got its real id from Claude.
-    pub fn rekey(&mut self, sid: String) { self.sid = sid; }
+    pub fn rekey(&mut self, sid: String, cx: &mut Context<Self>) { let old = std::mem::replace(&mut self.sid, sid); if !self.extra.is_empty() { self.keep(Some(old), cx); } }
     pub fn show(&mut self, path: String, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) { self.pick(path, None, line, window, cx); }
     /// Claude asks before it changes a file (Settings > Review edits).
     pub fn propose(&mut self, id: String, d: &Value, cx: &mut Context<Self>) {
@@ -384,24 +463,24 @@ impl Files {
     }
 
     // ---------------------------------------------------------------- files and folders
-    fn name_it(&mut self, rel: String, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    fn name_it(&mut self, at: Spot, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         self.only_changed = false;
-        let now = if kind == "rename" { name_of(&rel).to_string() } else { String::new() };
+        let now = if kind == "rename" { name_of(&at.1).to_string() } else { String::new() };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(if kind == "directory" { "Folder name" } else { "File name" }).default_value(now));
         input.update(cx, |i, cx| i.focus(window, cx));
-        if kind != "rename" && !rel.is_empty() { self.expanded.insert(rel.clone()); }
+        if kind != "rename" { self.shut.remove(&at.0); if !at.1.is_empty() { self.expanded.insert(at.clone()); } }
         let sub = cx.subscribe_in(&input, window, |t, i, e: &InputEvent, window, cx| match e {
             InputEvent::PressEnter { .. } => { let v = i.read(cx).value().trim().to_string(); t.named(v, window, cx); }
             InputEvent::Blur => { t.naming = None; cx.notify(); }
             _ => {}
         });
-        self.naming = Some(Naming { rel, kind, input, _sub: sub });
+        self.naming = Some(Naming { at, kind, input, _sub: sub });
         cx.notify();
     }
     fn named(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(n) = self.naming.take() else { return };
         if name.is_empty() { return cx.notify(); }
-        let job = if n.kind == "rename" { ask(cx, "manage-project-entry", vec![json!(self.root), json!(n.rel), json!("rename"), json!(name)]) } else { ask(cx, "rl-new-entry", vec![json!(self.root), json!(n.rel), json!(name), json!(n.kind)]) };
+        let job = if n.kind == "rename" { ask(cx, "manage-project-entry", vec![json!(n.at.0), json!(n.at.1), json!("rename"), json!(name)]) } else { ask(cx, "rl-new-entry", vec![json!(n.at.0), json!(n.at.1), json!(name), json!(n.kind)]) };
         self.after(job, n.kind == "file", window, cx);
     }
     fn after(&mut self, job: Task<Value>, open: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -419,6 +498,28 @@ impl Files {
     // ---------------------------------------------------------------- drawing
     fn icon(name: &str, c: Hsla) -> Svg { svg().path(SharedString::from(format!("ui/{name}.svg"))).size(px(14.)).flex_none().text_color(c) }
     fn button(id: &'static str, label: &str) -> Stateful<Div> { div().id(id).flex_none().h(px(28.)).px(px(10.)).flex().items_center().rounded(px(5.)).cursor_pointer().text_size(px(15.)).font_weight(FontWeight::MEDIUM).bg(theme::plate2()).text_color(theme::t2()).hover(|s| s.bg(theme::plate3()).text_color(theme::t1())).child(label.to_string()) }
+    fn drop_in(&mut self, d: &Dragged, into: Spot, window: &mut Window, cx: &mut Context<Self>) {
+        if !d.fits(&into) { return; }
+        let job = ask(cx, "rl-move-entry", vec![json!(d.at.0), json!(d.at.1), json!(into.1), json!(into.0)]);
+        cx.spawn_in(window, async move |this, cx| {
+            let r = job.await;
+            let _ = this.update_in(cx, |t, window, cx| {
+                if let (Some(a), Some(b)) = (r["from"].as_str(), r["to"].as_str()) {
+                    // what is open stays open, at its new place
+                    for p in t.tabs.iter_mut() { if let Some(n) = moved_path(p, a, b) { *p = n; } }
+                    if let Some(d) = &mut t.doc { if let Some(n) = moved_path(&d.path, a, b) { d.path = n; } }
+                    if !into.1.is_empty() { t.expanded.insert(into); }
+                } else { t.say(r["error"].as_str().unwrap_or("That did not work").to_string(), cx); }
+                t.refreshing = false;
+                t.refresh(window, cx);
+                cx.notify();
+            });
+        }).detach();
+    }
+    /// Dropped from outside: a folder is added below, files open in tabs.
+    fn dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        for p in paths { let s = p.to_string_lossy().into_owned(); if p.is_dir() { self.add(s, window, cx); } else { self.pick(s, None, None, window, cx); } }
+    }
     fn line(id: String, depth: usize, on: bool) -> Stateful<Div> { div().id(SharedString::from(id)).h(px(28.)).pl(px(10. + depth as f32 * 14.)).pr(px(8.)).flex().items_center().gap(px(8.)).rounded(px(4.)).cursor_pointer().text_size(px(15.)).when(on, |d| d.bg(theme::plate3()).text_color(theme::t1())).hover(|s| s.bg(theme::plate2())) }
     fn delta(c: &Change) -> Div {
         let d = div().flex_none().flex().gap(px(6.)).text_size(px(14.));
@@ -427,21 +528,29 @@ impl Files {
             k => d.children((k == "new").then(|| div().text_color(theme::accent()).child("new"))).children(c.added.map(|n| div().text_color(theme::accent()).child(format!("+{n}")))).children(c.removed.filter(|n| *n > 0).map(|n| div().text_color(theme::danger()).child(format!("−{n}")))),
         }
     }
-    fn branch(&self, rel: &str, depth: usize, out: &mut Vec<AnyElement>, cx: &Context<Self>) {
-        if let Some(n) = self.naming.as_ref().filter(|n| n.kind != "rename" && n.rel == rel) { out.push(div().h(px(30.)).pl(px(depth as f32 * 14.)).child(Input::new(&n.input).appearance(false).bordered(false)).into_any_element()); }
-        for e in self.tree.get(rel).into_iter().flatten().take(2000) {
-            let (r, name, dir) = (e["relativePath"].as_str().unwrap_or("").replace('\\', "/"), e["name"].as_str().unwrap_or("").to_string(), e["type"] == "directory");
-            if let Some(n) = self.naming.as_ref().filter(|n| n.kind == "rename" && n.rel == r) { out.push(div().h(px(30.)).pl(px(depth as f32 * 14.)).child(Input::new(&n.input).appearance(false).bordered(false)).into_any_element()); continue; }
-            let full = self.full(&r);
+    fn branch(&self, at: &Spot, depth: usize, out: &mut Vec<AnyElement>, cx: &Context<Self>) {
+        if let Some(n) = self.naming.as_ref().filter(|n| n.kind != "rename" && n.at == *at) { out.push(div().h(px(30.)).pl(px(depth as f32 * 14.)).child(Input::new(&n.input).appearance(false).bordered(false)).into_any_element()); }
+        for e in self.tree.get(at).into_iter().flatten().take(2000) {
+            let (r, name, dir) = ((at.0.clone(), e["relativePath"].as_str().unwrap_or("").replace('\\', "/")), e["name"].as_str().unwrap_or("").to_string(), e["type"] == "directory");
+            if let Some(n) = self.naming.as_ref().filter(|n| n.kind == "rename" && n.at == r) { out.push(div().h(px(30.)).pl(px(depth as f32 * 14.)).child(Input::new(&n.input).appearance(false).bordered(false)).into_any_element()); continue; }
+            let full = full(&r);
+            let mine = low(&full);
             let open = self.expanded.contains(&r);
-            let change = if dir { self.changes.iter().any(|c| c.rel.replace('\\', "/").starts_with(&format!("{r}/"))) } else { self.changes.iter().any(|c| same(&c.path, &full)) };
+            let change = self.changes.iter().any(|c| c.low.strip_prefix(&mine).is_some_and(|x| if dir { x.starts_with('/') } else { x.is_empty() }));
             let (r1, r2, f1, me) = (r.clone(), r.clone(), full.clone(), cx.entity());
-            out.push(Self::line(format!("t {r}"), depth, self.doc.as_ref().is_some_and(|d| same(&d.path, &full)))
+            out.push(Self::line(format!("t {mine}"), depth, self.doc.as_ref().is_some_and(|d| same(&d.path, &full)))
                 .child(if dir { Self::icon("chev", theme::t4()).when(!open, |s| s.with_transformation(Transformation::rotate(percentage(0.75)))) } else { Self::icon("file", theme::t4()) })
                 .child(div().flex_1().min_w_0().truncate().child(name)).children(change.then(|| div().size(px(6.)).rounded(px(3.)).bg(theme::accent())))
                 .on_click(cx.listener(move |t, _, window, cx| if dir { if !t.expanded.remove(&r1) { t.expanded.insert(r1.clone()); t.refreshing = false; t.refresh(window, cx); } cx.notify(); } else { t.pick(f1.clone(), None, None, window, cx) }))
+                .on_drag(Dragged { at: r.clone(), name: e["name"].as_str().unwrap_or("").into(), dir }, |d, _, _, cx| cx.new(|_| d.clone()))
+                // onto a folder: into it; onto a file: beside it
+                .map(|d| {
+                    let into = if dir { r.clone() } else { (r.0.clone(), folder_of(&r.1).to_string()) };
+                    let at = into.clone();
+                    d.drag_over::<Dragged>(move |s, d, _, _| if d.fits(&at) { s.bg(theme::plate3()) } else { s }).on_drop(cx.listener(move |t, d: &Dragged, window, cx| t.drop_in(d, into.clone(), window, cx)))
+                })
                 .context_menu(move |m, _, _| {
-                    type Do = fn(&mut Files, String, String, &mut Window, &mut Context<Files>);
+                    type Do = fn(&mut Files, Spot, String, &mut Window, &mut Context<Files>);
                     let item = |l: &str, f: Do| { let (me, r, p) = (me.clone(), r2.clone(), full.clone()); PopupMenuItem::new(l.to_string()).on_click(move |_, window, cx| me.update(cx, |t, cx| f(t, r.clone(), p.clone(), window, cx))) };
                     let mut m = m;
                     if dir { m = m.item(item("Open folder", |t, _, p, w, cx| t.go(p, w, cx)).icon("folder")).separator().item(item("New file", |t, r, _, w, cx| t.name_it(r, "file", w, cx))).item(item("New folder", |t, r, _, w, cx| t.name_it(r, "directory", w, cx))).separator(); }
@@ -451,12 +560,33 @@ impl Files {
                         .separator().item(item("Move to Recycle Bin", |t, r, p, w, cx| {
                             if t.doc.as_ref().is_some_and(|d| same(&d.path, &p)) { if !t.leave(cx) { return; } t.doc = None; }
                             t.tabs.retain(|x| !same(x, &p));
-                            let job = ask(cx, "rl-trash-entry", vec![json!(t.root), json!(r)]);
+                            let job = ask(cx, "rl-trash-entry", vec![json!(r.0), json!(r.1)]);
                             t.after(job, false, w, cx);
                         }).danger())
                 }).into_any_element());
             if dir && open { self.branch(&r, depth + 1, out, cx); }
         }
+    }
+    /// The name above each folder, once there is more than one.
+    fn section(&self, root: &str, extra: bool, cx: &Context<Self>) -> AnyElement {
+        let (open, at, me) = (!self.shut.contains(root), (root.to_string(), String::new()), cx.entity());
+        let (r1, r2, a1, a2) = (root.to_string(), root.to_string(), at.clone(), at.clone());
+        let name = Some(name_of(root)).filter(|n| !n.is_empty()).unwrap_or(root).to_string();
+        div().id(SharedString::from(format!("s {}", low(root)))).h(px(32.)).px(px(10.)).flex().items_center().gap(px(8.)).cursor_pointer().when(extra, |d| d.mt(px(10.)).border_t_1().border_color(theme::line()))
+            .hover(|s| s.bg(theme::plate())).drag_over::<Dragged>(move |s, d, _, _| if d.fits(&a1) { s.bg(theme::plate3()) } else { s }).on_drop(cx.listener(move |t, d: &Dragged, window, cx| t.drop_in(d, a2.clone(), window, cx)))
+            .child(Self::icon("chev", theme::t3()).when(!open, |s| s.with_transformation(Transformation::rotate(percentage(0.75)))))
+            .child(div().flex_1().min_w_0().truncate().label(px(14.)).text_color(theme::t2()).child(theme::up(&name)))
+            .children(extra.then(|| div().id("out").size(px(20.)).flex().items_center().justify_center().rounded(px(4.)).hover(|s| s.bg(theme::plate3())).child(Self::icon("x", theme::t4()).size(px(10.)))
+                .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Remove from the list").build(window, cx)).on_click(cx.listener(move |t, _, _, cx| { cx.stop_propagation(); t.take_out(&r2, cx); }))))
+            .on_click(cx.listener(move |t, _, window, cx| { if !t.shut.remove(&r1) { t.shut.insert(r1.clone()); } t.refreshing = false; t.refresh(window, cx); cx.notify(); }))
+            .context_menu(move |m, _, _| {
+                type Do = fn(&mut Files, Spot, &mut Window, &mut Context<Files>);
+                let item = |l: &str, f: Do| { let (me, at) = (me.clone(), at.clone()); PopupMenuItem::new(l.to_string()).on_click(move |_, window, cx| me.update(cx, |t, cx| f(t, at.clone(), window, cx))) };
+                let m = m.item(item("New file", |t, a, w, cx| t.name_it(a, "file", w, cx))).item(item("New folder", |t, a, w, cx| t.name_it(a, "directory", w, cx))).separator()
+                    .item(item("Copy path", |t, a, _, cx| { cx.write_to_clipboard(ClipboardItem::new_string(a.0)); t.say("Path copied", cx); }))
+                    .item(item("Show in folder", |_, a, _, cx| ask(cx, "cl-reveal", vec![json!(a.0)]).detach()));
+                if extra { m.separator().item(item("Remove from the list", |t, a, _, cx| t.take_out(&a.0, cx))) } else { m }
+            }).into_any_element()
     }
     fn results(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let Some((names, text)) = &self.found else { return vec![] };
@@ -468,9 +598,9 @@ impl Files {
         }
         if names.is_empty() && text.is_empty() { v.push(div().p(px(10.)).text_color(theme::t3()).child("Nothing found").into_any_element()); }
         if !names.is_empty() { v.push(head("Files")); }
-        for r in names {
-            let p = self.full(r);
-            v.push(Self::line(format!("n {r}"), 0, false).child(Self::icon("file", theme::t4())).child(div().flex_none().max_w(relative(0.6)).truncate().text_color(theme::t1()).child(name_of(r).to_string())).child(div().flex_1().min_w_0().truncate().text_color(theme::t4()).child(r.clone())).on_click(cx.listener(move |t, _, window, cx| t.pick(p.clone(), None, None, window, cx))).into_any_element());
+        for s in names {
+            let (p, r) = (full(s), &s.1);
+            v.push(Self::line(format!("n {p}"), 0, false).child(Self::icon("file", theme::t4())).child(div().flex_none().max_w(relative(0.6)).truncate().text_color(theme::t1()).child(name_of(r).to_string())).child(div().flex_1().min_w_0().truncate().text_color(theme::t4()).child(r.clone())).on_click(cx.listener(move |t, _, window, cx| t.pick(p.clone(), None, None, window, cx))).into_any_element());
         }
         if !text.is_empty() { v.push(head("In files")); }
         for f in text.iter().take(80) {
@@ -494,11 +624,22 @@ impl Render for Files {
         else if self.only_changed {
             for c in &self.changes {
                 let p = c.path.clone();
-                list.push(Self::line(format!("c {}", c.path), 0, self.doc.as_ref().is_some_and(|d| same(&d.path, &p))).child(div().flex_none().max_w(relative(0.6)).truncate().text_color(theme::t1()).child(name_of(&c.path).to_string())).child(div().flex_1()).child(Self::delta(c)).on_click(cx.listener(move |t, _, window, cx| t.pick(p.clone(), None, None, window, cx))).into_any_element());
+                let when = chrono::DateTime::from_timestamp_millis(c.at).filter(|_| c.at > 0).map(|t| super::chat::clock(t.with_timezone(&chrono::Local).naive_local(), chrono::Local::now().date_naive()));
+                let folder = folder_of(&c.rel.replace('\\', "/")).to_string();
+                list.push(Self::line(format!("c {}", c.path), 0, self.doc.as_ref().is_some_and(|d| same(&d.path, &p))).h(px(46.)).child(div().flex_1().min_w_0().line_height(px(19.))
+                    .child(div().flex().gap(px(8.)).child(div().flex_1().min_w_0().truncate().text_color(theme::t1()).child(name_of(&c.path).to_string())).child(Self::delta(c)))
+                    .child(div().flex().gap(px(6.)).text_size(px(13.)).text_color(theme::t4()).children(when.map(|w| div().flex_none().text_color(theme::t3()).child(w))).children((!folder.is_empty()).then(|| div().flex_1().min_w_0().truncate().child(format!("| {folder}")))))).on_click(cx.listener(move |t, _, window, cx| t.pick(p.clone(), None, None, window, cx))).into_any_element());
             }
         } else {
-            self.branch("", 0, &mut list, cx);
-            if list.is_empty() && self.tree.contains_key("") { list.push(div().p(px(10.)).text_color(theme::t3()).child("This folder is empty.").into_any_element()); }
+            let roots = self.roots();
+            let many = roots.len() > 1;
+            for (i, r) in roots.into_iter().enumerate() {
+                if many { list.push(self.section(&r, i > 0, cx)); }
+                if many && self.shut.contains(&r) { continue; }
+                let (at, n) = ((r, String::new()), list.len());
+                self.branch(&at, 0, &mut list, cx);
+                if list.len() == n && self.tree.contains_key(&at) { list.push(div().p(px(10.)).text_color(theme::t3()).child("This folder is empty.").into_any_element()); }
+            }
         }
         let seg = |id: &'static str, label: String, on: bool, v: bool, cx: &mut Context<Self>| div().id(id).flex_1().h(px(26.)).flex().items_center().justify_center().rounded(px(4.)).cursor_pointer().text_size(px(15.)).when(on, |d| d.bg(theme::plate3()).text_color(theme::t1())).when(!on, |d| d.text_color(theme::t3())).child(label).on_click(cx.listener(move |t, _, _, cx| { t.only_changed = v; cx.notify(); }));
         let small = |id: &'static str, icon: &'static str, tip: &'static str| div().id(id).flex_none().size(px(26.)).flex().items_center().justify_center().rounded(px(4.)).cursor_pointer().hover(|s| s.bg(theme::plate3())).child(Self::icon(icon, theme::t2()).size(px(16.))).tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(tip).build(window, cx));
@@ -509,15 +650,20 @@ impl Render for Files {
             .child(Self::icon("folder", if same(&self.root, &self.home) { theme::t3() } else { theme::accent() })).child(div().min_w_0().truncate().child(name_of(&self.root).to_string())).child(Self::icon("chev", theme::t4()).size(px(11.)))
             .on_click(move |e, window, cx| { let m = me.read(cx).places(me.clone()); super::menu::open(m, e.position(), Some(at.get()), window, cx) });
         let bar = div().flex_none().h(px(38.)).px(px(8.)).flex().items_center().gap(px(2.)).border_b_1().border_color(theme::line()).child(folder)
-            .child(small("nf", "newfile", "New file").on_click(cx.listener(|t, _, w, cx| t.name_it(String::new(), "file", w, cx))))
-            .child(small("nd", "newfolder", "New folder").on_click(cx.listener(|t, _, w, cx| t.name_it(String::new(), "directory", w, cx))))
+            .child(small("nf", "newfile", "New file").on_click(cx.listener(|t, _, w, cx| { let at = (t.root.clone(), String::new()); t.name_it(at, "file", w, cx) })))
+            .child(small("nd", "newfolder", "New folder").on_click(cx.listener(|t, _, w, cx| { let at = (t.root.clone(), String::new()); t.name_it(at, "directory", w, cx) })))
             .child(small("rf", "refresh", "Refresh").on_click(cx.listener(|t, _, w, cx| { t.refreshing = false; t.refresh(w, cx); })))
             .child(small("cl", "collapse", "Close all folders").on_click(cx.listener(|t, _, _, cx| { t.expanded.clear(); cx.notify(); })));
-        let side = div().flex_none().w(px(250.)).h_full().flex().flex_col().border_r_1().border_color(theme::line()).child(bar)
+        let side = div().id("side").drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::plate())).flex_none().w(px(250.)).h_full().flex().flex_col().border_r_1().border_color(theme::line()).child(bar)
             .child(div().p(px(10.)).flex().flex_col().gap(px(8.))
                 .child(div().h(px(34.)).px(px(4.)).flex().items_center().rounded(px(5.)).bg(theme::plate()).border_1().border_color(theme::line()).child(div().flex_1().min_w_0().child(Input::new(&self.q).appearance(false).bordered(false))))
                 .children((!self.changes.is_empty()).then(|| div().flex().p(px(3.)).rounded(px(6.)).bg(theme::inset()).child(seg("all", "All files".into(), !self.only_changed, false, cx)).child(seg("claude", format!("Changed {}", self.changes.len()), self.only_changed, true, cx)))))
-            .child(div().id("files").flex_1().min_h_0().overflow_y_scroll().px(px(6.)).pb(px(14.)).children(list));
+            .child(div().id("files").flex_1().min_h_0().overflow_y_scroll().px(px(6.)).pb(px(6.)).flex().flex_col()
+                .child(div().flex_none().children(list))
+                // the empty space below: a folder dropped here is shown on its own
+                .children((self.found.is_none() && !self.only_changed).then(|| div().id("below").flex_grow(1.).flex_shrink_0().min_h(px(64.)).mt(px(6.)).rounded(px(4.))
+                    .drag_over::<Dragged>(|s, d, _, _| if d.dir { s.bg(theme::plate2()) } else { s }).drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::plate2()))
+                    .on_drop(cx.listener(|t, d: &Dragged, window, cx| if d.dir { t.add(full(&d.at), window, cx) } else if t.extra.is_empty() { let at = (t.root.clone(), String::new()); t.drop_in(d, at, window, cx) })))));
         let tabs = div().id("tabs").flex_none().h(px(38.)).flex().overflow_x_scroll().border_b_1().border_color(theme::line()).children(self.tabs.iter().enumerate().map(|(i, p)| {
             let on = self.doc.as_ref().is_some_and(|d| same(&d.path, p));
             let (a, b) = (p.clone(), p.clone());
@@ -573,6 +719,7 @@ impl Render for Files {
             }
         } };
         div().size_full().flex().on_key_down(cx.listener(|t, e: &KeyDownEvent, _, cx| if e.keystroke.key == "s" && e.keystroke.modifiers.secondary(cx) { t.save(cx) }))
+            .on_drop(cx.listener(|t, p: &ExternalPaths, window, cx| t.dropped(p.paths(), window, cx)))
             .child(side).child(div().flex_1().min_w_0().h_full().flex().flex_col().children((!self.tabs.is_empty()).then_some(tabs)).child(main))
     }
 }
@@ -595,6 +742,17 @@ mod tests {
         assert_eq!(typed_path("C:/a/c.rs:12"), Some(("C:\\a\\c.rs".into(), Some(12))));
         assert_eq!(typed_path("D:\\"), Some(("D:\\".into(), None)));
         assert!(typed_path("src/nav").is_none() && typed_path("fn main: 3").is_none() && typed_path("\\\\server\\x").is_none());
+    }
+    #[test]
+    fn dragging() {
+        let d = |rel: &str, dir| Dragged { at: ("C:\\p".into(), rel.into()), name: String::new(), dir };
+        let to = |rel: &str| ("C:\\p".to_string(), rel.to_string());
+        assert!(d("a/b", true).fits(&to("")) && d("a/b", true).fits(&to("c")) && d("a/b", true).fits(&to("a/bc")));
+        assert!(!d("a/b", true).fits(&to("a")) && !d("a/b", true).fits(&to("a/b")) && !d("a/b", true).fits(&to("a/b/c")) && !d("x", false).fits(&to("")));
+        // between two folders of the list, also when one is inside the other
+        assert!(d("x", false).fits(&("D:\\q".into(), "".into())) && !d("a", true).fits(&("C:\\p\\a\\b".into(), "".into())) && !d("a/x", false).fits(&("c:\\P\\a".into(), "".into())));
+        assert_eq!(moved_path("C:\\p\\a\\x.rs", "C:\\p\\a", "C:\\p\\b\\a").as_deref(), Some("C:\\p\\b\\a\\x.rs"));
+        assert_eq!(moved_path("C:\\p\\ab.rs", "C:\\p\\a", "C:\\p\\b\\a"), None);
     }
     #[test]
     fn questions() {

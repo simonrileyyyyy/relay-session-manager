@@ -123,6 +123,28 @@ fn entries_new_rename_find_grep() {
     assert_eq!(g["files"][0]["matches"][0]["col"], 22);
     assert!(call("rl-grep", vec![json!("rel"), json!("x"), Value::Null])["error"].is_string());
 
+    // moving: into a folder, back out, and never over something or into itself
+    let mv = |a: &str, b: &str| call("rl-move-entry", vec![pr.clone(), json!(a), json!(b)]);
+    assert_eq!(call("rl-new-entry", vec![pr.clone(), Value::Null, json!("box"), json!("directory")])["rel"], "box");
+    assert!(root.join("box").is_dir());
+    std::fs::write(root.join("box").join("a.txt"), "1").unwrap();
+    assert_eq!(mv("box", "src")["ok"], true);
+    assert!(root.join("src/box/a.txt").is_file() && !root.join("box").exists());
+    assert_eq!(mv("src", "src/box")["error"], "A folder can't go into itself");
+    assert_eq!(mv("src/box/a.txt", "")["ok"], true);
+    std::fs::write(root.join("src/box/a.txt"), "2").unwrap();
+    assert_eq!(mv("a.txt", "src/box")["error"], "A file or folder with that name is already there");
+    assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "1");
+    assert_eq!(mv("../x", "")["error"], "Path is outside the project folder");
+    // to another folder of the list, and back
+    let other = root.join("src/box").to_string_lossy().into_owned();
+    std::fs::write(root.join("b.txt"), "3").unwrap();
+    assert_eq!(call("rl-move-entry", vec![pr.clone(), json!("b.txt"), json!(""), json!(other)])["ok"], true);
+    assert!(root.join("src/box/b.txt").is_file() && !root.join("b.txt").exists());
+    assert_eq!(call("rl-move-entry", vec![json!(other), json!("b.txt"), json!("src"), pr.clone()])["ok"], true);
+    std::fs::remove_file(root.join("src/b.txt")).unwrap();
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    std::fs::remove_dir_all(root.join("src/box")).unwrap();
     // rename through manage-project-entry, with the path checks
     let r = call("manage-project-entry", vec![pr.clone(), json!("mainly.txt"), json!("rename"), json!("renamed.txt")]);
     assert_eq!(r["ok"], true, "{r}");

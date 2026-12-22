@@ -93,6 +93,11 @@ pub trait Heading: Styled + Sized {
     fn label(self, size: Pixels) -> Self { let s = self.heading(size); if pal().bold { s.font_weight(FontWeight::EXTRA_BOLD) } else { s.font_weight(FontWeight::MEDIUM) } }
 }
 impl<T: Styled> Heading for T {}
+/// The font and size `label` ends up with, for measuring.
+pub fn label_font(size: f32) -> (Font, Pixels) {
+    if !pal().bold { let mut f = font(body()); f.weight = FontWeight::MEDIUM; return (f, px(size * 0.84)); }
+    let mut f = font(COND); f.weight = FontWeight::EXTRA_BOLD; f.style = FontStyle::Italic; (f, px(size))
+}
 pub fn up(s: &str) -> SharedString { if pal().bold { s.to_uppercase().into() } else { s.to_string().into() } }
 
 /// The component library's own widgets (inputs, menus, Markdown) in Relay's colours.

@@ -5,6 +5,13 @@ use std::borrow::Cow;
 pub struct Assets;
 fn own(path: &str) -> Option<&'static [u8]> {
     Some(match path {
+        "ui/word-files.svg" => include_bytes!("../../assets/icons-ui/word-files.svg"),
+        "ui/word-skills.svg" => include_bytes!("../../assets/icons-ui/word-skills.svg"),
+        "ui/word-commands.svg" => include_bytes!("../../assets/icons-ui/word-commands.svg"),
+        "ui/word-agents.svg" => include_bytes!("../../assets/icons-ui/word-agents.svg"),
+        "ui/word-plugins.svg" => include_bytes!("../../assets/icons-ui/word-plugins.svg"),
+        "ui/word-mcps.svg" => include_bytes!("../../assets/icons-ui/word-mcps.svg"),
+        "ui/word-artifacts.svg" => include_bytes!("../../assets/icons-ui/word-artifacts.svg"),
         "ui/agent-amp.svg" => include_bytes!("../../assets/icons-ui/agent-amp.svg"),
         "ui/agent-antigravity.svg" => include_bytes!("../../assets/icons-ui/agent-antigravity.svg"),
         "ui/agent-claude.svg" => include_bytes!("../../assets/icons-ui/agent-claude.svg"),

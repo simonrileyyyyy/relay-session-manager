@@ -113,13 +113,33 @@ fn new_entry(project_path: &Value, parent_rel: &Value, name: &Value, kind: &Valu
     if node::exists(&target) {
         return Ok(json!({ "error": "A file or folder with that name already exists" }));
     }
-    if kind.as_str() == Some("folder") {
+    if matches!(kind.as_str(), Some("folder" | "directory")) {
         std::fs::create_dir(&target).map_err(|e| NodeErr::io(&e, "mkdir", &target))?;
     } else {
         std::fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| NodeErr::io(&e, "open", &target))?;
     }
     let rel = node::relative(&root, &target).split(node::SEP).collect::<Vec<_>>().join("/");
     Ok(json!({ "ok": true, "path": target, "rel": rel }))
+}
+
+/// Moves a file or folder into another folder of the project ("" is the project folder itself).
+/// Nothing is ever replaced.
+/// `other` is the folder `into` belongs to, when that is not the same one.
+fn move_entry(project_path: &Value, rel: &Value, into: &Value, other: &Value) -> Result<Value, NodeErr> {
+    let (root, from, meta) = file_management::resolve_managed_entry(project_path, rel)?;
+    let root = if truthy(other) { project_files::resolve_project_entry(other, &Value::Null)?.0 } else { root };
+    let dir = if truthy(into) { project_files::resolve_project_entry(&json!(root), into)?.1 } else { root.clone() };
+    if !std::fs::metadata(&dir).is_ok_and(|m| m.is_dir()) { return Ok(json!({ "error": "Not a folder" })); }
+    let (a, b) = (std::path::Path::new(&from), std::path::Path::new(&dir));
+    if meta.is_dir() && b.starts_with(a) { return Ok(json!({ "error": "A folder can't go into itself" })); }
+    let to = node::join(&dir, &node::basename(&from));
+    if a.parent() == Some(b) { return Ok(json!({ "ok": true, "from": from, "to": from })); }
+    if std::fs::symlink_metadata(&to).is_ok() { return Ok(json!({ "error": "A file or folder with that name is already there" })); }
+    if let Err(e) = std::fs::rename(&from, &to) {
+        if e.kind() == std::io::ErrorKind::CrossesDevices { return Ok(json!({ "error": "That is on another drive. Move it in your file manager" })); }
+        return Err(NodeErr::io(&e, "rename", &from));
+    }
+    Ok(json!({ "ok": true, "from": from, "to": to }))
 }
 
 const FIND_SKIP: [&str; 11] = ["node_modules", ".git", "dist", "build", "out", ".next", ".cache", "__pycache__", ".venv", "venv", "target"];
@@ -497,6 +517,7 @@ pub fn handle(ch: &str, a: &Args) -> Option<R> {
         "unwatch-file" => ok(unwatch_file(v(0))),
         "rl-read-md" => ok(read_md(v(0))),
         "rl-new-entry" => ok(new_entry(v(0), v(1), v(2), v(3)).unwrap_or_else(|e| json!({ "error": e.message }))),
+        "rl-move-entry" => ok(move_entry(v(0), v(1), v(2), v(3)).unwrap_or_else(|e| json!({ "error": e.message }))),
         "rl-find-files" => ok(find_files(v(0), v(1)).unwrap_or_else(|e| json!({ "files": [], "error": e.message }))),
         "rl-trash-entry" => ok(match file_management::resolve_managed_entry(v(0), v(1)) {
             Ok((_, fp, _)) => match trash::delete(&fp) {

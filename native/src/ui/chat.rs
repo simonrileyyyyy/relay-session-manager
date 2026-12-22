@@ -17,7 +17,7 @@ pub enum StepState { Running, Done, Failed }
 pub struct Step { pub tool: String, pub cat: &'static str, pub what: String, pub diff: Vec<(bool, String)>, pub out: String, pub state: StepState }
 #[derive(Clone, Debug)]
 pub enum Item {
-    You { text: SharedString, images: Vec<Arc<Image>>, sending: bool },
+    You { text: SharedString, images: Vec<Arc<Image>>, pastes: Vec<SharedString>, sending: bool },
     Command(SharedString),
     Prose(SharedString),
     Steps { ids: Vec<String>, open: bool },
@@ -94,6 +94,8 @@ fn data_image(src: &str) -> Option<Arc<Image>> {
 impl Thread {
     fn push(&mut self, i: Item) { self.items.push(i); }
     fn user_text(&mut self, raw: &str, images: Vec<Arc<Image>>) {
+        let (raw, pastes) = super::pasted::split(raw);
+        let raw = raw.as_str();
         let t = raw.trim();
         if let Some(c) = between(raw, "command-name") {
             let c = c.trim();
@@ -131,7 +133,7 @@ impl Thread {
         static PIC: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"\s*\[Image #\d+\]").unwrap());
         for (n, i) in NO.captures_iter(raw).filter_map(|c| c[1].parse().ok()).zip(&images) { self.pics.insert(n, i.clone()); }
         let shown = PIC.replace_all(raw, "").trim().to_string();
-        if !shown.is_empty() || !images.is_empty() { self.push(Item::You { text: shown.into(), images, sending: false }); }
+        if !shown.is_empty() || !images.is_empty() || !pastes.is_empty() { self.push(Item::You { text: shown.into(), images, pastes, sending: false }); }
     }
     fn tool(&mut self, p: &Value) {
         let (id, name) = (s(p, "id"), s(p, "name"));
@@ -239,7 +241,9 @@ impl Thread {
             },
             "dur" => {
                 let sec = (r.get("ms").and_then(|m| m.as_f64()).unwrap_or(0.) / 1000.).round() as u64;
-                self.push(Item::Took(if sec >= 60 { format!("Worked {}m {}s", sec / 60, sec % 60) } else { format!("Worked {sec}s") }.into()));
+                let took = if sec >= 60 { format!("Worked {}m {}s", sec / 60, sec % 60) } else { format!("Worked {sec}s") };
+                let at = chrono::DateTime::parse_from_rfc3339(&s(r, "at")).ok().map(|t| clock(t.with_timezone(&chrono::Local).naive_local(), chrono::Local::now().date_naive()));
+                self.push(Item::Took(match at { Some(at) => format!("{took} | {at}"), None => took }.into()));
             }
             "compact" => { self.ctx = r.get("post").and_then(|p| p.as_u64()).unwrap_or(0); self.push(Item::Divider("Conversation compacted".into())); }
             _ => {}
@@ -259,6 +263,9 @@ impl Thread {
 
 pub struct ChatView {
     pub id: String,
+    dir: String,
+    /// answers with their paths made into links
+    linked: HashMap<SharedString, SharedString>,
     pub thread: Thread,
     offset: Value,
     head: u64,
@@ -267,20 +274,30 @@ pub struct ChatView {
     older: bool,
     list: ListState,
     pub working: bool,
-    pub sent_at: Option<std::time::Instant>, agents: HashMap<String, Value>,
+    pub sent_at: Option<std::time::Instant>, agents: HashMap<String, Value>, asked: bool, returned: bool,
 }
-pub enum ChatEvent { Open(String), Act(PathDo, String), Zoom(Arc<Image>) }
+pub enum ChatEvent { Read(SharedString), Open(String), Act(PathDo, String), Zoom(Arc<Image>) }
 impl EventEmitter<ChatEvent> for ChatView {}
 
 impl ChatView {
-    pub fn new(id: String, cx: &mut Context<Self>) -> Self {
+    pub fn new(id: String, dir: String, cx: &mut Context<Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
-        let mut v = Self { id, thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), sent_at: None };
+        let mut v = Self { id, dir, linked: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
         v.poll(cx);
         v
     }
+    /// How far the end is below what you see.
+    fn below(&self) -> Pixels { self.list.max_offset_for_scrollbar().y + self.list.scroll_px_offset_for_scrollbar().y }
+    fn to_end(&self) { self.list.set_follow_mode(FollowMode::Tail); }
+    /// You came back to this chat: it shows the newest, unless you had scrolled well up and nothing was added since.
+    pub fn back(&mut self) {
+        self.returned = true;
+        if self.below() < self.list.viewport_bounds().size.height { self.to_end(); }
+    }
     fn synced(&mut self, before: usize) {
+        // a nudge up is not reading further up
+        if !self.list.is_following_tail() && self.below() < px(40.) { self.to_end(); }
         let n = self.thread.items.len();
         if n < before { self.list.reset(n); return; }
         if n > before { self.list.splice(before..before, n - before); }
@@ -303,21 +320,24 @@ impl ChatView {
                 let first = !v.loaded;
                 v.loaded = true;
                 let before = v.thread.items.len();
-                let sending = v.thread.items.iter().any(|i| matches!(i, Item::You { sending: true, .. }));
+                let sending = sending_at(&v.thread.items);
+                let returned = std::mem::take(&mut v.returned);
                 if let Some(rs) = r["records"].as_array() {
                     if rs.is_empty() && !first { v.offset = r["offset"].clone(); return; }
                     if v.offset == json!(0) && r["truncated"].as_bool() == Some(true) { v.head = r["start"].as_u64().unwrap_or(0); }
                     for x in rs { v.thread.apply(x); }
                 }
                 v.offset = r["offset"].clone();
-                if sending { let n = v.thread.items.len(); v.list.splice(0..before.min(v.list.item_count()), n); v.thread.changed = None; } else { v.synced(before); }
+                let kept = settle(&v.list, &sending, &v.thread.items, before);
+                v.synced(kept);
+                if returned { v.to_end(); }
                 cx.notify();
             });
         }).detach();
     }
     pub fn poll_agents(&mut self, cx: &mut Context<Self>) {
-        let live = self.thread.items.iter().any(|i| matches!(i, Item::Agent { id, .. } if self.thread.steps.get(id).is_some_and(|s| s.state == StepState::Running)));
-        if !live { return; }
+        if self.asked && self.agents.is_empty() && !self.thread.items.iter().any(|i| matches!(i, Item::Agent { .. })) { return; }
+        self.asked = true;
         let job = backend::ask(cx, "cl-agents", vec![json!(self.id)]);
         cx.spawn(async move |this, cx| {
             let r = job.await;
@@ -356,18 +376,40 @@ impl ChatView {
     pub fn waiting(&self) -> bool {
         self.sent_at.is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(1500)) && self.thread.items.iter().any(|i| matches!(i, Item::You { sending: true, .. }))
     }
-    pub fn sent(&mut self, text: String, cx: &mut Context<Self>) {
+    pub fn sent(&mut self, text: String, pastes: Vec<SharedString>, cx: &mut Context<Self>) {
         self.sent_at = Some(std::time::Instant::now());
         let n = self.thread.items.len();
-        let slash = text.starts_with('/') && !text.contains('\n');
-        self.thread.items.push(if slash { Item::Command(text.trim().to_string().into()) } else { Item::You { text: text.into(), images: vec![], sending: true } });
+        let slash = pastes.is_empty() && text.starts_with('/') && !text.contains('\n');
+        self.thread.items.push(if slash { Item::Command(text.trim().to_string().into()) } else { Item::You { text: text.into(), images: vec![], pastes, sending: true } });
+        self.list.splice(n..n, 1);
+        self.list.scroll_to_end();
+        cx.notify();
+    }
+    /// The agents that are running now, oldest first. `up` is how long this session has been running.
+    pub fn crew(&self, up: std::time::Duration) -> Vec<super::crew::Live> {
+        let mut v: Vec<_> = self.agents.values().filter(|a| a["finished"].as_bool() != Some(true) && a["idle"].as_u64().is_some_and(|n| n <= up.as_secs())).map(|a| {
+            let kind = s(a, "type");
+            super::crew::Live {
+                tool: s(a, "toolUseId"), kind: if kind.is_empty() || kind == "general-purpose" { "Agent".into() } else { kind }, desc: s(a, "description"),
+                now: a.get("last").filter(|l| l.is_object()).map(|l| format!("{}  {}", tool_label(&s(l, "name")), s(l, "what"))).unwrap_or_default(),
+                since: s(a, "startedAt"), secs: a["secs"].as_u64().unwrap_or(0), tokens: a["tokens"].as_u64().unwrap_or(0),
+            }
+        }).collect();
+        v.sort_by(|a, b| a.since.cmp(&b.since).then_with(|| a.tool.cmp(&b.tool)));
+        v
+    }
+    /// What you told an agent. Claude keeps that with the agent, not in this chat.
+    pub fn told(&mut self, who: &str, text: &str, cx: &mut Context<Self>) {
+        let n = self.thread.items.len();
+        self.thread.items.push(Item::Note(format!("You to {who}: {text}").into()));
         self.list.splice(n..n, 1);
         self.list.scroll_to_end();
         cx.notify();
     }
     pub fn unsent(&mut self, cx: &mut Context<Self>) {
+        let (at, n) = (sending_at(&self.thread.items), self.thread.items.len());
         self.thread.items.retain(|i| !matches!(i, Item::You { sending: true, .. }));
-        self.list.reset(self.thread.items.len());
+        settle(&self.list, &at, &self.thread.items, n);
         cx.notify();
     }
     fn toggle(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -404,20 +446,28 @@ impl ChatView {
         let claude = |i: &Item| !matches!(i, Item::You { .. } | Item::Command(_) | Item::Divider(_));
         let first = claude(&it) && (ix == 0 || !claude(&self.thread.items[ix - 1]));
         let body: AnyElement = match it {
-            Item::You { text, images, sending } => div().flex().flex_col().items_end().pt(px(20.)).opacity(if sending { 0.6 } else { 1. })
+            Item::You { text, images, pastes, sending } => div().flex().flex_col().items_end().pt(px(20.)).opacity(if sending { 0.6 } else { 1. })
                 .children((!images.is_empty()).then(|| div().flex().flex_wrap().justify_end().gap(px(8.)).pb(px(8.)).children(images.into_iter().enumerate().map(|(k, im)| {
                     let big = im.clone();
-                    div().id(("pic", k)).cursor_pointer().child(img(im).max_h(px(180.)).max_w(px(320.)).rounded(px(5.)))
+                    div().id(("pic", k)).cursor_pointer().map(|d| { let s = imagesize::blob_size(im.bytes()).ok(); d.child(picture(img(im), s, 320., 180.)) })
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Zoom(big.clone()))))
+                }))))
+                .children((!pastes.is_empty()).then(|| div().flex().flex_wrap().justify_end().gap(px(8.)).pb(px(if text.is_empty() { 0. } else { 8. })).children(pastes.into_iter().enumerate().map(|(k, p)| {
+                    super::pasted::card(("paste", k), &p).on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Read(p.clone()))))
                 }))))
                 .children((!text.is_empty()).then(|| div().max_w(relative(0.85)).px(px(14.)).py(px(10.)).rounded(px(6.)).bg(theme::plate2()).text_color(theme::t1())
                     .child(TextView::markdown(("you", ix), escape_md(&text)).selectable(true)))).into_any_element(),
             Item::Command(c) => div().flex().justify_end().pt(px(20.)).child(div().px(px(12.)).py(px(8.)).rounded(px(5.)).bg(theme::plate2()).child(Self::code(c).text_color(theme::t1()))).into_any_element(),
-            Item::Prose(t) => div().py(px(4.)).child(TextView::markdown(("md", ix), t).style(theme::markdown()).selectable(true)
+            Item::Prose(t) => { let me = cx.entity().downgrade(); let t = match self.linked.get(&t) { Some(l) => l.clone(), None => { let l: SharedString = super::links::linked(&t, &self.dir).into(); self.linked.insert(t, l.clone()); l } };
+                div().py(px(4.)).child(TextView::markdown(("md", ix), t).style(theme::markdown()).selectable(true)
+                .on_link_click(move |url, _, _, cx| match super::links::path_of(url) {
+                    Some(p) => { let _ = me.update(cx, |_, cx| cx.emit(ChatEvent::Open(p))); }
+                    None => cx.open_url(url),
+                })
                 .code_block_actions(|code, _, _| {
                     let c = code.code().to_string();
                     div().id("copy").cursor_pointer().p(px(4.)).child(svg().path("ui/copy.svg").size(px(14.)).text_color(theme::t3())).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(c.clone())))
-                })).into_any_element(),
+                })).into_any_element() }
             Item::Steps { ids, open } => {
                 let (txt, run, bad) = self.thread.summary(&ids);
                 let head = self.sum_row(ix, open, div().flex().gap(px(8.)).child(div().when(bad, |d| d.text_color(theme::danger())).child(txt)).children(run.then(|| div().text_color(theme::accent()).child("running"))), cx);
@@ -439,7 +489,7 @@ impl ChatView {
                 let a = self.agents.get(&id);
                 let now = a.filter(|_| state == StepState::Running).and_then(|a| a.get("last")).filter(|l| l.is_object()).map(|l| format!("{}  {}", tool_label(&s(l, "name")), s(l, "what")));
                 let steps = a.and_then(|a| a["steps"].as_u64()).map(|n| format!("{n} step{}", if n == 1 { "" } else { "s" }));
-                let (word, col) = match state { StepState::Running => ("running", theme::accent()), StepState::Done => ("done", theme::t3()), StepState::Failed => ("failed", theme::danger()) };
+                let (word, col) = match state { StepState::Running => ("running", theme::accent()), StepState::Done => ("done", theme::t3()), StepState::Failed => ("failed", theme::danger()) }; let word = if state == StepState::Done && a.is_some_and(|a| a["stopped"] == true) { "stopped" } else { word };
                 let head = self.sum_row(ix, open, div().flex().flex_1().min_w_0().gap(px(10.)).items_center()
                     .child(div().label(px(14.)).text_color(theme::t3()).child(theme::up(&kind))).child(div().flex_1().min_w_0().truncate().child(desc)).children(steps.map(|n| div().text_color(theme::t4()).child(n))).child(div().text_color(col).child(word)), cx);
                 div().py(px(4.)).child(head)
@@ -451,7 +501,7 @@ impl ChatView {
                 .children(files.into_iter().enumerate().map(|(k, f)| {
                     let pic = is_image(&f);
                     let (p, p2, name) = (f.clone(), f.clone(), f.rsplit(['/', '\\']).next().unwrap_or(&f).to_string());
-                    div().id(("file", k)).cursor_pointer().map(|d| if pic { d.child(img(std::path::PathBuf::from(f)).max_h(px(420.)).max_w_full().rounded(px(5.))) }
+                    div().id(("file", k)).cursor_pointer().map(|d| if pic { { let s = file_size(&f); d.child(picture(img(std::path::PathBuf::from(f)), s, 900., 420.)) } }
                         else { d.flex().items_center().gap(px(8.)).px(px(12.)).h(px(36.)).rounded(px(5.)).bg(theme::plate()).hover(|s| s.bg(theme::plate2())).child(svg().path("ui/file.svg").size(px(15.)).text_color(theme::t3())).child(name) })
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Open(p.clone())))).context_menu(Self::menu(cx.entity(), p2))
                 })).into_any_element(),
@@ -464,6 +514,44 @@ impl ChatView {
             .child(if self.older { "Loading earlier messages…" } else { "Show earlier messages" }).on_click(cx.listener(|v, _, _, cx| { v.load_older(cx); cx.notify(); })));
         div().w_full().px(px(24.)).children(more).children(first.then(|| Self::who("Claude", false))).child(body).into_any_element()
     }
+}
+fn sending_at(items: &[Item]) -> Vec<usize> { items.iter().enumerate().filter(|(_, i)| matches!(i, Item::You { sending: true, .. })).map(|(i, _)| i).collect() }
+/// The saved copy of a message came in and the ones shown while sending are gone: takes out only those, so what
+/// you are looking at stays put. Returns how many of the `before` items are left.
+fn settle(list: &ListState, sending: &[usize], now: &[Item], before: usize) -> usize {
+    if sending.is_empty() || !sending_at(now).is_empty() { return before; }
+    for i in sending.iter().rev() { list.splice(*i..*i + 1, 0); }
+    let left = before - sending.len();
+    // steps near the end may have changed in the same go
+    list.remeasure_items(left.saturating_sub(40)..left);
+    left
+}
+/// When an answer was finished; with the day if that was not today.
+pub fn clock(t: chrono::NaiveDateTime, today: chrono::NaiveDate) -> String {
+    use chrono::Datelike as _;
+    let day = if t.date() == today { "" } else if t.year() == today.year() { "%b %-d, " } else { "%b %-d %Y, " };
+    t.format(&format!("{day}%-I:%M %p")).to_string()
+}
+/// How large a picture is shown: never larger than it is, whole, and in its own proportions.
+fn fit(s: Option<imagesize::ImageSize>, w: f32, h: f32) -> (f32, f32) {
+    let Some((iw, ih)) = s.map(|s| (s.width as f32, s.height as f32)).filter(|s| s.0 >= 1. && s.1 >= 1.) else { return (w.min(h * 1.5), w.min(h * 1.5) / 1.5) };
+    let k = (w / iw).min(h / ih).min(1.);
+    ((iw * k).min(w).max(1.), (ih * k).min(h).max(1.))
+}
+/// The space is known before the picture is loaded, and the picture can't grow out of it: what follows never ends up on top of it.
+fn picture(i: Img, s: Option<imagesize::ImageSize>, w: f32, h: f32) -> impl IntoElement {
+    let (w, h) = fit(s, w, h);
+    let mut d = div().w(px(w)).max_w_full().overflow_hidden();
+    d.style().aspect_ratio = Some(w / h);
+    d.child(i.size_full().object_fit(ObjectFit::Contain).rounded(px(5.)))
+}
+/// Reads only the start of the file, once.
+fn file_size(p: &str) -> Option<imagesize::ImageSize> {
+    thread_local!(static SEEN: std::cell::RefCell<HashMap<String, imagesize::ImageSize>> = Default::default());
+    if let Some(s) = SEEN.with_borrow(|m| m.get(p).copied()) { return Some(s); }
+    let s = imagesize::size(p).ok()?;
+    SEEN.with_borrow_mut(|m| m.insert(p.to_string(), s));
+    Some(s)
 }
 pub fn is_image(p: &str) -> bool { matches!(p.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg") }
 
@@ -496,6 +584,48 @@ impl Render for ChatView {
 mod tests {
     use super::*;
     use core::prelude::v1::test; // gpui has a macro of the same name
+    #[test]
+    fn sending_does_not_move_the_chat() {
+        use super::{settle, sending_at, Item};
+        let you = |sending| Item::You { text: "hi".into(), images: vec![], pastes: vec![], sending };
+        let mut items: Vec<Item> = (0..100).map(|i| Item::Note(i.to_string().into())).collect();
+        items.push(you(true));
+        let list = gpui::ListState::new(101, gpui::ListAlignment::Bottom, gpui::px(800.));
+        list.scroll_to(gpui::ListOffset { item_ix: 60, offset_in_item: gpui::px(12.) });
+        let at = sending_at(&items);
+        // still waiting: nothing to take out
+        assert_eq!(settle(&list, &at, &items, 101), 101);
+        items.retain(|i| !matches!(i, Item::You { sending: true, .. }));
+        items.push(you(false));
+        assert_eq!(settle(&list, &at, &items, 101), 100);
+        list.splice(100..100, 1);
+        let top = list.logical_scroll_top();
+        assert_eq!((list.item_count(), top.item_ix, top.offset_in_item), (101, 60, gpui::px(12.)));
+    }
+    #[test]
+    fn tells_when_it_was_done() {
+        let d = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let t = d(2026, 12, 22).and_hms_opt(21, 6, 40).unwrap();
+        assert_eq!(super::clock(t, d(2026, 12, 22)), "9:06 PM");
+        assert_eq!(super::clock(t, d(2026, 12, 23)), "Dec 22, 9:06 PM");
+        assert_eq!(super::clock(t, d(2027, 1, 1)), "Dec 22 2026, 9:06 PM");
+        let mut v = super::Thread::default();
+        v.apply(&serde_json::json!({ "k": "dur", "ms": 7000, "at": "2020-01-05T12:00:00.000Z" }));
+        assert!(matches!(&v.items[0], super::Item::Took(x) if x.starts_with("Worked 7s | Jan ") && x.contains("2020")));
+    }
+    #[test]
+    fn pictures_fit() {
+        let f = |w, h| fit(Some(imagesize::ImageSize { width: w, height: h }), 320., 180.);
+        assert_eq!(f(60, 40), (60., 40.));
+        let (w, h) = f(2400, 600);
+        assert!((w - 320.).abs() < 0.01 && (h - 80.).abs() < 0.01);
+        for (w, h) in [(614, 666), (300, 1400), (9000, 3), (1, 1), (4000, 4000)] {
+            let (a, b) = f(w, h);
+            assert!((1. ..=320.).contains(&a) && (1. ..=180.).contains(&b), "{a} {b}");
+        }
+        let (w, h) = fit(None, 320., 180.);
+        assert!(w > 0. && h > 0. && h <= 180.);
+    }
     fn run(rs: Vec<Value>) -> Thread { let mut t = Thread::default(); for r in rs { t.apply(&r); } t }
     #[test]
     fn to_do_list() {
@@ -537,7 +667,7 @@ mod tests {
     #[test]
     fn the_saved_message_replaces_the_instant_copy() {
         let mut t = Thread::default();
-        t.items.push(Item::You { text: "hi".into(), images: vec![], sending: true });
+        t.items.push(Item::You { text: "hi".into(), images: vec![], pastes: vec![], sending: true });
         t.apply(&json!({"k":"user","parts":[{"t":"text","v":"hi"}]}));
         assert_eq!(t.items.len(), 1);
         assert!(matches!(&t.items[0], Item::You { sending: false, .. }));

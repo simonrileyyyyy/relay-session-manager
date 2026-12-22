@@ -5744,7 +5744,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "relay-native"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -5754,11 +5754,13 @@ dependencies = [
  "chrono",
  "dirs 7.0.0",
  "gpui",
+ "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",
  "hex",
  "iana-time-zone",
+ "imagesize",
  "log",
  "memchr",
  "notify",

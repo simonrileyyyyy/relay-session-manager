@@ -32,6 +32,8 @@ fn run(line: &str, window: &mut Window, cx: &mut App) -> String {
     let modifiers = Modifiers::default();
     match cmd {
         "shot" => match window.render_to_image().and_then(|i| Ok(i.save(rest)?)) { Ok(()) => "ok".into(), Err(e) => e.to_string() },
+        // what Ctrl+V finds: the text of a file
+        "clip" => { super::pasted::CLIP.set(std::fs::read_to_string(rest).ok()); "ok".into() }
         "size" => format!("{:?} scale {}", window.viewport_size(), window.scale_factor()),
         "move" => { window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx); "ok".into() }
         "click" => {
@@ -39,6 +41,22 @@ fn run(line: &str, window: &mut Window, cx: &mut App) -> String {
             window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
             window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }), cx);
             window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers, click_count: 1 }), cx);
+            "ok".into()
+        }
+        // drag x1 y1 x2 y2, let go with "drop"
+        "drag" => {
+            let to = point(px(n[2]), px(n[3]));
+
+
+            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1, first_mouse: false }), cx);
+            for p in [at + point(px(6.), px(6.)), to, to] { window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: p, pressed_button: Some(MouseButton::Left), modifiers }), cx); }
+            "ok".into()
+        }
+        "drop" => { window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1 }), cx); "ok".into() }
+        // a file or folder from outside: files x y path
+        "files" => {
+            let paths = ExternalPaths(vec![std::path::PathBuf::from(rest.splitn(3, ' ').nth(2).unwrap_or(""))].into());
+            for e in [FileDropEvent::Entered { position: at, paths }, FileDropEvent::Pending { position: at }, FileDropEvent::Submit { position: at }] { window.dispatch_event(PlatformInput::FileDrop(e), cx); }
             "ok".into()
         }
         "wheel" => { window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(*n.get(2).unwrap_or(&0.)))), ..Default::default() }), cx); "ok".into() }

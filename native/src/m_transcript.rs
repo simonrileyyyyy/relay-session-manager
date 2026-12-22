@@ -74,7 +74,9 @@ pub fn slim(o: &Value) -> Option<Value> {
     let sub = o.get("subtype").and_then(|x| x.as_str());
     let ty = ty(o);
     if ty == "system" && sub == Some("turn_duration") {
-        return Some(json!({ "k": "dur", "ms": num_or0(o.get("durationMs")) }));
+        let mut r = json!({ "k": "dur", "ms": num_or0(o.get("durationMs")) });
+        if let Some(at) = o.get("timestamp").filter(|a| a.is_string()) { r["at"] = at.clone(); }
+        return Some(r);
     }
     if ty == "system" && sub == Some("compact_boundary") {
         let empty = json!({});
@@ -630,6 +632,8 @@ struct Change {
     order: Vec<String>,
     map: HashMap<String, FileState>,
     first_use: HashMap<String, String>,
+    /// when Claude last edited each file
+    touched: HashMap<String, f64>,
     created: HashSet<String>,
     edits: i64,
     last: Value,
@@ -751,6 +755,7 @@ fn change_line(c: &mut Change, line: &str) {
             };
             if let Some(f0) = f0 {
                 let k = abs_path(&cwd, &f0);
+                if let Some(at) = o.get("timestamp").and_then(|x| x.as_str()).and_then(|x| chrono::DateTime::parse_from_rfc3339(x).ok()) { c.touched.insert(k.clone(), at.timestamp_millis() as f64); }
                 let snip = ns.split('\n').find(|x| io::len16(io::trim(x)) > 2).unwrap_or("");
                 c.last = json!({ "path": k, "n": c.edits, "snip": io::slice16(snip, 200) });
                 if !c.map.contains_key(&k) {
@@ -846,6 +851,7 @@ fn change_scan(id: &str, info: &Info, tp: &Path) -> Option<ChangeRef> {
                     order: vec![],
                     map: HashMap::new(),
                     first_use: HashMap::new(),
+                    touched: HashMap::new(),
                     created: HashSet::new(),
                     edits: 0,
                     last: Value::Null,
@@ -958,11 +964,15 @@ pub fn session_changes(id: &str) -> Value {
                 item
             }
         };
-        if let Some(i) = item {
+        if let Some(mut i) = item {
+            // when it last changed; a deleted file only has the time of the last edit
+            let at = fst.as_ref().map(|m| io::time_ms(m.modified())).or_else(|| c.touched.get(&p).copied()).unwrap_or(0.0);
+            i["at"] = json!(at as i64);
             files.push(i);
         }
     }
-    files.sort_by(|a, b| locale_cmp(a["rel"].as_str().unwrap_or(""), b["rel"].as_str().unwrap_or("")));
+    // the latest change first
+    files.sort_by(|a, b| b["at"].as_i64().cmp(&a["at"].as_i64()).then_with(|| locale_cmp(a["rel"].as_str().unwrap_or(""), b["rel"].as_str().unwrap_or(""))));
     json!({ "files": files, "cwd": info.cwd, "last": c.last })
 }
 
@@ -1222,7 +1232,7 @@ mod window_tests {
             carry: vec![],
             order: vec![],
             map: HashMap::new(),
-            first_use: HashMap::new(),
+            touched: HashMap::new(), first_use: HashMap::new(),
             created: HashSet::new(),
             edits: 0,
             last: Value::Null,

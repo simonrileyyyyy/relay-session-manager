@@ -178,14 +178,15 @@ impl Card {
         });
     }
 
-    fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let k = e.keystroke.key.as_str();
-        if e.keystroke.modifiers.control || e.keystroke.modifiers.alt { return; }
+    fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) { self.stroke(&e.keystroke, window, cx); }
+    pub fn stroke(&mut self, e: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let k = e.key.as_str();
+        if e.modifiers.control || e.modifiers.alt { return; }
         let typing = !self.focus.is_focused(window);
         let b = match k {
             "escape" => "\x1b", "up" => "\x1b[A", "down" => "\x1b[B",
             "left" if !typing => "\x1b[D", "right" if !typing => "\x1b[C", "enter" if !typing => "\r", "space" if !typing => " ",
-            "tab" if !typing => if e.keystroke.modifiers.shift { "\x1b[Z" } else { "\t" },
+            "tab" if !typing => if e.modifiers.shift { "\x1b[Z" } else { "\t" },
             n if !typing && n.len() == 1 => {
                 let n = n.parse::<u32>().ok();
                 if let Some(i) = n.and_then(|n| self.panel.as_ref()?.rows().iter().position(|r| r.n == Some(n) && !r.free)) { self.row(i, None, cx); cx.stop_propagation(); }
