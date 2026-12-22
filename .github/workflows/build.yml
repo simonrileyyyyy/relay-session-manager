@@ -2,7 +2,8 @@ name: Build
 
 # Relay is a Rust (Tauri) app: rust/ is the app, public/ its interface.
 # Run it from the Actions tab ("Run workflow"), choosing which installers to build.
-# A pushed tag like v0.2.0 builds everything and drafts a release.
+# Since 0.3.0 the Windows app is the one in native/, which is built and released by hand; this
+# workflow makes the 0.2 app, still used on Mac and Linux.
 # The release keeps electron-builder's file names and latest*.yml feeds, so older Relay
 # versions (Electron) update straight to it, and Relay's own updater reads the same feeds.
 on:
@@ -13,8 +14,6 @@ on:
         type: choice
         options: [mac, win, linux, all]
         default: all
-  push:
-    tags: ['v*']
 
 permissions:
   contents: write

@@ -6,6 +6,8 @@ A clean desktop app for running many Claude Code sessions at once, and reading t
 
 ![Relay showing a Claude Code session as a chat](docs/media/chat.png)
 
+> **New in 0.3:** on Windows, Relay is now written completely in Rust, interface included. No web page inside, so it is lighter and opens faster. Mac and Linux stay on 0.2.2 for now. The pictures below show 0.2; the Windows version looks almost the same, but does not have everything yet: video plays in your own player, and the interface size setting and compact side bars are missing.
+
 ## See it work
 
 Start a session from the **+** menu, type what you want, and answer Claude's questions with a click. Nothing to type in a terminal.
@@ -75,10 +77,10 @@ Download the installer for your system from the Releases page:
 
 | Your computer | File |
 |---|---|
-| Windows | `Relay-Windows-Setup-<version>.exe` |
-| Mac with Apple chip (M1–M4) | `Relay-Mac-arm64-<version>.dmg` |
-| Mac with Intel chip | `Relay-Mac-x64-<version>.dmg` |
-| Linux | `Relay-Linux-<version>.AppImage` |
+| Windows | `Relay-Windows-Setup-0.3.0.exe` |
+| Mac with Apple chip (M1–M4) | `Relay-Mac-arm64-0.2.2.dmg` |
+| Mac with Intel chip | `Relay-Mac-x64-0.2.2.dmg` |
+| Linux | `Relay-Linux-0.2.2.AppImage` |
 
 Relay updates itself after that.
 
@@ -88,14 +90,17 @@ You need [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (or one o
 
 ## Development
 
+**Windows (0.3, all Rust):** the app is in `native/`.
+
 ```bash
-npm ci
-npm start                # bundles the front-end libraries and starts the app
-npm run electron-dev     # same, with a separate dev data folder
-npm test
+cd native
+cargo run                             # start it
+cargo test -- --test-threads=1
+cargo build --release
+makensis -DVERSION=0.3.0 installer/relay-native.nsi   # the installer (NSIS 3)
 ```
 
-Installers: `npm run build:win`, `npm run build:mac`, `npm run build:linux`. Pushing a `v*` tag builds all of them in GitHub Actions and attaches them to a draft release.
+**Mac and Linux (0.2, web interface):** the app is in `rust/`, its interface in `public/`. The Build workflow in the Actions tab makes the installers.
 
 ## Licence
 

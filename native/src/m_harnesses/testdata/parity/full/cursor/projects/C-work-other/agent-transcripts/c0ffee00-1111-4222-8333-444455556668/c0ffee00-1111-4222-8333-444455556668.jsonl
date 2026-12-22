@@ -1,0 +1,2 @@
+{"role":"assistant","message":{"content":[{"type":"text","text":"assistant first"}]}}
+{"role":"user","message":{"content":[{"type":"text","text":"dates from file"}]}}

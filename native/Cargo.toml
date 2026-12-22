@@ -1,0 +1,72 @@
+[package]
+name = "relay-native"
+version = "0.3.0"
+edition = "2024"
+
+[features]
+# lets a test script click, type and take screenshots; never in a release
+testing = ["gpui/test-support", "gpui_platform/test-support"]
+
+[dependencies]
+# interface
+gpui = "0.3"
+gpui_platform = "0.3"
+gpui-component = { version = "1.1", features = ["syntect"] }
+gpui-kit-assets = "1.1"
+alacritty_terminal = "0.26"
+# backend
+async-channel = "2"
+url = "2"
+anyhow = "1.0.105"
+arboard = "3.7.0"
+base64 = "0.23.1"
+png = "0.18"
+chrono = "0.4.46"
+dirs = "7.0.0"
+hex = "0.4.3"
+iana-time-zone = "0.1.65"
+log = "0.4.35"
+memchr = "2"
+rayon = "1"
+notify = "9.0.0"
+once_cell = "1.21.4"
+open = "5.4.5"
+parking_lot = "0.13.0"
+similar = "2"
+portable-pty = "0.9.0"
+regex = "1.13.2"
+rfd = "0.18.0"
+rusqlite = { version = "0.44.0", features = ["bundled", "backup"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha2 = "0.11.3"
+simplelog = "0.12.2"
+trash = "5.4.2"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+ureq = { version = "3", default-features = false, features = ["native-tls", "gzip", "json"] }
+uuid = { version = "1.29.3", features = ["v4"] }
+zstd = "0.13"
+sha1 = "0.11"
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+roxmltree = "0.21.3"
+rodio = "0.23.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_Registry"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

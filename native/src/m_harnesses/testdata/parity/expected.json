@@ -1,0 +1,8680 @@
+{
+ "cases": {
+  "ids": [
+   "codex",
+   "gemini",
+   "opencode",
+   "amp",
+   "kiro",
+   "cursor",
+   "copilot",
+   "antigravity"
+  ],
+  "launch": [
+   {
+    "sessionId": "sid-1",
+    "isNew": true
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": true,
+    "options": null
+   },
+   {
+    "isNew": false,
+    "options": {}
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": 1,
+    "options": {}
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "dangerouslySkipPermissions": true,
+     "permissionMode": "plan",
+     "codexSandbox": "workspace-write",
+     "codexApproval": "never",
+     "addDirs": "a,b"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "permissionMode": "plan"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": true,
+    "options": {
+     "permissionMode": "acceptEdits"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": true,
+    "options": {
+     "permissionMode": "auto"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "permissionMode": "bypassPermissions",
+     "worktree": true,
+     "chrome": true,
+     "appendSystemPrompt": "x",
+     "model": "opus",
+     "effort": "high"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "codexSandbox": "workspace-write",
+     "codexApproval": "on-request",
+     "codexModel": "gpt-5",
+     "codexEffort": "xhigh",
+     "addDirs": " C:\\a , ,C:\\b "
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "codexSandbox": "danger-full-access",
+     "addDirs": "x"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "codexSandbox": "read-only",
+     "addDirs": "x",
+     "codexApproval": "untrusted",
+     "codexEffort": "extreme"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "codexSandbox": "bogus",
+     "codexModel": 123
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": true,
+    "options": {
+     "forkFrom": "parent-id",
+     "initialPrompt": "hello there"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": true,
+    "options": {
+     "initialPrompt": "hello there",
+     "codexEffort": "low"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "forkFrom": "parent-id"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "geminiApproval": "auto_edit",
+     "geminiModel": "gemini-2.5-pro"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": true,
+    "options": {
+     "geminiApproval": "nope"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "geminiApproval": "yolo",
+     "permissionMode": "default"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "agyModel": "gemini-4",
+     "effort": "none"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": true,
+    "options": {
+     "agyModel": "",
+     "effort": "ultra",
+     "permissionMode": "auto"
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "effort": "max",
+     "dangerouslySkipPermissions": 0
+    }
+   },
+   {
+    "sessionId": "sid-1",
+    "isNew": false,
+    "options": {
+     "dangerouslySkipPermissions": "yes"
+    }
+   }
+  ],
+  "needsId": [
+   [
+    true,
+    {}
+   ],
+   [
+    false,
+    {}
+   ],
+   [
+    true,
+    {
+     "forkFrom": "x"
+    }
+   ],
+   [
+    false,
+    {
+     "forkFrom": "x"
+    }
+   ]
+  ],
+  "titles": [
+   "",
+   "   ",
+   "◇  Ready (my-app)",
+   "✋  Action Required (my-app)",
+   "✦  Working…",
+   "Ready to go",
+   "⠋ Fix bug - amp - ~/app",
+   "abc⠋ - amp - x",
+   "◆ Input needed: Fix bug - amp - ~/app",
+   "Fix bug - amp - ~/app",
+   "🤖 Fixing rounding",
+   "Fix checkout",
+   "my-app ⠙ working",
+   "[ ! ] Action Required | my-app",
+   "ACTION REQUIRED",
+   "OC | Fix api",
+   "kiro: hello"
+  ],
+  "notes": [
+   "",
+   "  ",
+   "Approval requested: rm -rf build",
+   "approval requested",
+   "Task complete",
+   "Session done",
+   "finished!",
+   "Agent is ready",
+   "Waiting for approval",
+   "Input needed",
+   "needs input",
+   "Permission required",
+   "Allow this?",
+   "Please approve",
+   "all done",
+   "something else",
+   "Needs your attention",
+   "action required now"
+  ],
+  "matches": [
+   [
+    {
+     "sessionId": "s1",
+     "originator": "relay_abc",
+     "cwd": "C:\\proj",
+     "startedAt": "2026-12-14T19:05:36Z"
+    },
+    {
+     "tag": "relay_abc",
+     "spawnedAt": 0
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "originator": "relay_other",
+     "cwd": "C:\\proj",
+     "startedAt": "2026-12-14T19:05:36Z"
+    },
+    {
+     "tag": "relay_abc",
+     "projectPath": "C:\\proj",
+     "spawnedAt": 0
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "originator": "codex_cli_rs",
+     "cwd": "C:\\proj",
+     "startedAt": "2026-12-14T19:05:36Z"
+    },
+    {
+     "tag": "relay_abc",
+     "projectPath": "C:\\proj",
+     "spawnedAt": 1765739136000
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "originator": "codex_cli_rs",
+     "cwd": "C:\\proj",
+     "startedAt": "2026-12-14T19:05:36Z"
+    },
+    {
+     "tag": "relay_abc",
+     "projectPath": "C:\\proj",
+     "spawnedAt": 1765739142000
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "cwd": "C:\\proj",
+     "startedAt": "2026-12-14T19:05:36Z"
+    },
+    {
+     "projectPath": "c:\\PROJ\\",
+     "spawnedAt": 1765739136000
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "cwd": "C:\\proj",
+     "startedAt": "2026-12-14T19:05:36Z",
+     "forkedFrom": "p"
+    },
+    {
+     "forkFrom": "p",
+     "spawnedAt": 1765739136000
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "cwd": "C:\\proj",
+     "startedAt": "2026-12-14T19:05:36Z",
+     "forkedFrom": "q"
+    },
+    {
+     "forkFrom": "p",
+     "spawnedAt": 1765739136000
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "cwd": "C:\\proj",
+     "isSubagent": true,
+     "originator": "relay_abc"
+    },
+    {
+     "tag": "relay_abc",
+     "spawnedAt": 0
+    }
+   ],
+   [
+    {
+     "sessionId": null,
+     "cwd": "C:\\proj"
+    },
+    {
+     "projectPath": "C:\\proj",
+     "spawnedAt": 0
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "cwd": "C:\\proj",
+     "created": 1765739136000,
+     "updatedAt": 1765739136000,
+     "createdAt": 1765739136000
+    },
+    {
+     "projectPath": "C:\\proj",
+     "spawnedAt": 1765739140000
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "cwd": "C:\\proj",
+     "created": 1765739136000,
+     "updatedAt": 1765739136000,
+     "createdAt": 1765739136000
+    },
+    {
+     "projectPath": "C:\\proj",
+     "spawnedAt": 1765739142000
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "cwd": "C:\\proj",
+     "createdAt": 0,
+     "updatedAt": 1765739136000
+    },
+    {
+     "projectPath": "C:\\proj",
+     "spawnedAt": 1765739136000
+    }
+   ],
+   [
+    {
+     "sessionId": "s1",
+     "cwd": "C:\\other",
+     "created": 1765739136000,
+     "updatedAt": 1765739136000,
+     "createdAt": 1765739136000,
+     "startedAt": "2026-12-14T19:05:36Z"
+    },
+    {
+     "projectPath": "C:\\proj",
+     "spawnedAt": 0
+    }
+   ]
+  ],
+  "rows": [
+   {
+    "sessionFile": "C:\\x\\file.jsonl",
+    "sessionId": "abc"
+   },
+   {
+    "sessionId": "abc"
+   },
+   {
+    "sessionId": "abc",
+    "sessionFile": ""
+   },
+   {}
+  ],
+  "watch": [
+   [
+    "2026",
+    "11",
+    "20",
+    "rollout-x.jsonl"
+   ],
+   [
+    "2026",
+    "11",
+    "20",
+    "rollout-x.jsonl.zst"
+   ],
+   [
+    "2026",
+    "11",
+    "x.jsonl"
+   ],
+   [
+    "my-app",
+    "chats",
+    "session-1.jsonl"
+   ],
+   [
+    "my-app",
+    "chats",
+    "id",
+    "session-sub.jsonl"
+   ],
+   [
+    "my-app",
+    "chats",
+    "notes.md"
+   ],
+   [
+    "opencode.db"
+   ],
+   [
+    "opencode-beta.db-wal"
+   ],
+   [
+    "other.db"
+   ],
+   [
+    "data.sqlite3"
+   ],
+   [
+    "data.sqlite3-wal"
+   ],
+   [
+    "C-work",
+    "agent-transcripts",
+    "c1",
+    "c1.jsonl"
+   ],
+   [
+    "C-work",
+    "agent-transcripts",
+    "c1",
+    "c1.txt"
+   ],
+   [
+    "sid",
+    "events.jsonl"
+   ],
+   [
+    "sid",
+    "workspace.yaml"
+   ],
+   [
+    "sid",
+    "other.txt"
+   ],
+   [
+    "abc",
+    ".system_generated",
+    "logs",
+    "transcript_full.jsonl"
+   ],
+   [
+    "abc",
+    ".system_generated",
+    "logs",
+    "transcript.jsonl"
+   ],
+   [
+    "abc",
+    ".system_generated",
+    "steps",
+    "4"
+   ],
+   [
+    "threads",
+    "T-1.log"
+   ]
+  ]
+ },
+ "empty": {
+  "scenario": "empty",
+  "harnesses": {
+   "codex": {
+    "info": {
+     "id": "codex",
+     "label": "Codex",
+     "binary": "codex",
+     "folderPrefix": "codex/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "codex",
+     "sessionsRoot": "<ROOT>\\codex\\sessions",
+     "titleIndexPath": "<ROOT>\\codex\\session_index.jsonl"
+    },
+    "available": false,
+    "folders": [],
+    "titles": {},
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     "codex/2026/11/20",
+     "codex/2026/11/20",
+     null,
+     null,
+     "codex/my-app/chats/id",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "codex/C-work/agent-transcripts/c1",
+     null,
+     null,
+     null,
+     null,
+     "codex/abc/.system_generated/logs",
+     "codex/abc/.system_generated/logs",
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "undefined",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--dangerously-bypass-approvals-and-sandbox"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--sandbox",
+      "workspace-write",
+      "--ask-for-approval",
+      "on-request",
+      "--model",
+      "gpt-5",
+      "-c",
+      "model_reasoning_effort=\"xhigh\"",
+      "--add-dir",
+      "C:\\a",
+      "--add-dir",
+      "C:\\b"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--sandbox",
+      "danger-full-access",
+      "--add-dir",
+      "x"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--sandbox",
+      "read-only"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--model",
+      "123"
+     ],
+     [
+      "fork",
+      "parent-id",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "-c",
+      "model_reasoning_effort=\"low\"",
+      "hello there"
+     ],
+     [
+      "fork",
+      "parent-id",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--dangerously-bypass-approvals-and-sandbox"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     "idle",
+     "idle",
+     "attention",
+     "idle",
+     "idle",
+     "busy",
+     "busy",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "busy",
+     "attention",
+     "attention",
+     "idle",
+     "idle"
+    ],
+    "notify": [
+     null,
+     null,
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle"
+    ],
+    "matches": [
+     true,
+     false,
+     true,
+     true,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "launchEnv": {
+     "CODEX_INTERNAL_ORIGINATOR_OVERRIDE": "relay_1234abcdXYZ9"
+    }
+   },
+   "gemini": {
+    "info": {
+     "id": "gemini",
+     "label": "Gemini",
+     "binary": "gemini",
+     "folderPrefix": "gemini/",
+     "groupsByProject": true,
+     "hasLaunchMatcher": false,
+     "launchBinary": "gemini",
+     "sessionsRoot": "<ROOT>\\gemini\\.gemini\\tmp",
+     "titleIndexPath": null
+    },
+    "available": false,
+    "folders": [],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     "gemini/my-app",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "undefined"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "yolo"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "plan"
+     ],
+     [
+      "--session-id",
+      "sid-1",
+      "--approval-mode",
+      "auto_edit"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "auto_edit",
+      "--model",
+      "gemini-2.5-pro"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "yolo"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "yolo"
+     ]
+    ],
+    "needsId": [
+     false,
+     false,
+     false,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     "idle",
+     "attention",
+     "busy",
+     "idle",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "attention",
+     "attention",
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     null,
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     null,
+     "attention",
+     null,
+     null,
+     "attention",
+     null,
+     null,
+     "idle",
+     null,
+     "attention",
+     "attention"
+    ],
+    "matches": null,
+    "launchEnv": null
+   },
+   "opencode": {
+    "info": {
+     "id": "opencode",
+     "label": "OpenCode",
+     "binary": "opencode",
+     "folderPrefix": "opencode/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "opencode",
+     "sessionsRoot": "<ROOT>\\xdg\\opencode",
+     "titleIndexPath": null
+    },
+    "available": false,
+    "folders": [],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "opencode/db",
+     "opencode/db",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [
+      "-s",
+      "undefined"
+     ],
+     [],
+     [
+      "-s",
+      "sid-1",
+      "--auto"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1",
+      "--auto"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "idle",
+     "idle",
+     null,
+     null,
+     null,
+     "attention",
+     "attention",
+     null,
+     null,
+     "idle",
+     null,
+     "attention",
+     null
+    ],
+    "matches": [
+     false,
+     true,
+     true,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "launchEnv": null
+   },
+   "amp": {
+    "info": {
+     "id": "amp",
+     "label": "Amp",
+     "binary": "amp",
+     "folderPrefix": "amp/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "amp",
+     "sessionsRoot": "<ROOT>\\local\\amp\\logs",
+     "titleIndexPath": null
+    },
+    "available": false,
+    "folders": [],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     "amp::abc",
+     "amp::abc",
+     null
+    ],
+    "watch": [
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads"
+    ],
+    "launch": [
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [
+      "threads",
+      "continue",
+      "undefined"
+     ],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1",
+      "--dangerously-allow-all"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1",
+      "--dangerously-allow-all"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "busy",
+     "idle",
+     "attention",
+     "idle",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "idle",
+     "attention",
+     "attention",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     true,
+     false
+    ],
+    "launchEnv": null
+   },
+   "kiro": {
+    "info": {
+     "id": "kiro",
+     "label": "Kiro",
+     "binary": "kiro-cli",
+     "folderPrefix": "kiro/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "kiro-cli",
+     "sessionsRoot": "<ROOT>\\local\\kiro-cli",
+     "titleIndexPath": null
+    },
+    "available": false,
+    "folders": [],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "kiro/db",
+     "kiro/db",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "undefined"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1",
+      "--trust-all-tools"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1",
+      "--trust-all-tools"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     "idle",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "idle",
+     "idle",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "idle"
+    ],
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false
+    ],
+    "launchEnv": null
+   },
+   "cursor": {
+    "info": {
+     "id": "cursor",
+     "label": "Cursor",
+     "binary": "cursor-agent",
+     "folderPrefix": "cursor/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": false,
+     "launchBinary": "cursor-agent",
+     "sessionsRoot": "<ROOT>\\cursor\\projects",
+     "titleIndexPath": null
+    },
+    "available": false,
+    "folders": [],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "cursor/projects",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "undefined"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--force"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--mode",
+      "plan"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--force"
+     ]
+    ],
+    "needsId": [
+     false,
+     false,
+     false,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     "idle",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle"
+    ],
+    "matches": null,
+    "launchEnv": null
+   },
+   "copilot": {
+    "info": {
+     "id": "copilot",
+     "label": "Copilot",
+     "binary": "copilot",
+     "folderPrefix": "copilot/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": false,
+     "launchBinary": "copilot",
+     "sessionsRoot": "<ROOT>\\copilot\\session-state",
+     "titleIndexPath": null
+    },
+    "available": false,
+    "folders": [],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     "<ROOT>\\copilot\\session-state\\abc\\events.jsonl",
+     "<ROOT>\\copilot\\session-state\\abc\\events.jsonl",
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "copilot/state",
+     "copilot/state",
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "undefined"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1",
+      "--allow-all"
+     ],
+     [
+      "--session-id",
+      "sid-1",
+      "--plan"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1",
+      "--allow-all"
+     ]
+    ],
+    "needsId": [
+     false,
+     false,
+     false,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "busy",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle"
+    ],
+    "notify": [
+     null,
+     "idle",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "idle"
+    ],
+    "matches": null,
+    "launchEnv": null
+   },
+   "antigravity": {
+    "info": {
+     "id": "antigravity",
+     "label": "Antigravity",
+     "binary": "agy",
+     "folderPrefix": "antigravity/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "agy",
+     "sessionsRoot": "<ROOT>\\agy\\brain",
+     "titleIndexPath": null
+    },
+    "available": false,
+    "folders": [],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "antigravity/brain",
+     "antigravity/brain",
+     null,
+     null
+    ],
+    "launch": [
+     [],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [],
+     [
+      "--conversation",
+      "undefined"
+     ],
+     [],
+     [
+      "--conversation",
+      "sid-1",
+      "--dangerously-skip-permissions"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--mode",
+      "plan"
+     ],
+     [
+      "--mode",
+      "accept-edits"
+     ],
+     [
+      "--mode",
+      "auto"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--effort",
+      "high"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--model",
+      "gemini-4",
+      "--effort",
+      "none"
+     ],
+     [
+      "--mode",
+      "auto"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--effort",
+      "max"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--dangerously-skip-permissions"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     "idle",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle"
+    ],
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     true,
+     false
+    ],
+    "launchEnv": null
+   }
+  }
+ },
+ "full": {
+  "scenario": "full",
+  "harnesses": {
+   "codex": {
+    "info": {
+     "id": "codex",
+     "label": "Codex",
+     "binary": "codex",
+     "folderPrefix": "codex/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "codex",
+     "sessionsRoot": "<ROOT>\\codex\\sessions",
+     "titleIndexPath": "<ROOT>\\codex\\session_index.jsonl"
+    },
+    "available": true,
+    "folders": [
+     {
+      "key": "codex/2026/11/20",
+      "dir": "<ROOT>\\codex\\sessions\\2026\\11\\20",
+      "project": null,
+      "folderMtime": null,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T10-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7650.jsonl",
+        "id": "01a03f6c-fdf9-7c83-86e3-c388f81d7650",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 3762
+        },
+        "row": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7650",
+         "folder": "codex/2026/11/20",
+         "projectPath": "C:\\work\\codex-app",
+         "runtime": "codex",
+         "sessionFile": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T10-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7650.jsonl",
+         "summary": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 ed",
+         "firstPrompt": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 ed",
+         "created": "2026-11-20T10:00:00.000Z",
+         "modified": "2026-11-20T10:00:09.500Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 4,
+         "textContent": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 edge cases please\nMoved all conversions into money::convert.\nthanks — résumé ✓",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:02.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 edge cases please"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:03.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "thinking",
+             "thinking": "Looking at payments.rs"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:04.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "call_1",
+             "name": "shell",
+             "input": "{\"command\":[\"rg\",\"convert\"]}"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:05.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "call_1",
+             "content": "src/payments.rs:12: fn convert()"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:06.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "call_2",
+             "name": "apply_patch",
+             "input": "*** Begin Patch\n*** End Patch"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:07.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "call_2",
+             "content": "Done!"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:07.500Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "fc_9",
+             "name": "tool",
+             "input": {
+              "raw": true
+             }
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:07.600Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "fc_9",
+             "content": ""
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:08.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "Moved all conversions into money::convert."
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:09.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "thanks — résumé ✓"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 edge cases please"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "call_1",
+            "name": "shell",
+            "input": {
+             "0": "{",
+             "1": "\"",
+             "2": "c",
+             "3": "o",
+             "4": "m",
+             "5": "m",
+             "6": "a",
+             "7": "n",
+             "8": "d",
+             "9": "\"",
+             "10": ":",
+             "11": "[",
+             "12": "\"",
+             "13": "r",
+             "14": "g",
+             "15": "\"",
+             "16": ",",
+             "17": "\"",
+             "18": "c",
+             "19": "o",
+             "20": "n",
+             "21": "v",
+             "22": "e",
+             "23": "r",
+             "24": "t",
+             "25": "\"",
+             "26": "]",
+             "27": "}"
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "call_1",
+            "v": "src/payments.rs:12: fn convert()",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "call_2",
+            "name": "apply_patch",
+            "input": {
+             "0": "*",
+             "1": "*",
+             "2": "*",
+             "3": " ",
+             "4": "B",
+             "5": "e",
+             "6": "g",
+             "7": "i",
+             "8": "n",
+             "9": " ",
+             "10": "P",
+             "11": "a",
+             "12": "t",
+             "13": "c",
+             "14": "h",
+             "15": "\n",
+             "16": "*",
+             "17": "*",
+             "18": "*",
+             "19": " ",
+             "20": "E",
+             "21": "n",
+             "22": "d",
+             "23": " ",
+             "24": "P",
+             "25": "a",
+             "26": "t",
+             "27": "c",
+             "28": "h"
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "call_2",
+            "v": "Done!",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "fc_9",
+            "name": "tool",
+            "input": {
+             "raw": true
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "fc_9",
+            "v": "",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Moved all conversions into money::convert."
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "thanks — résumé ✓"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7650",
+         "originator": "codex_cli_rs",
+         "forkedFrom": null,
+         "cwd": "C:\\work\\codex-app",
+         "startedAt": "2026-11-20T10:00:00.000Z",
+         "isSubagent": false
+        }
+       },
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T11-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7651.jsonl.zst",
+        "id": "01a03f6c-fdf9-7c83-86e3-c388f81d7651",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 971
+        },
+        "row": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7651",
+         "folder": "codex/2026/11/20",
+         "projectPath": "C:\\work\\codex-zst",
+         "runtime": "codex",
+         "sessionFile": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T11-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7651.jsonl.zst",
+         "summary": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 ed",
+         "firstPrompt": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 ed",
+         "created": "2026-11-20T10:00:00.000Z",
+         "modified": "2026-11-20T10:00:09.500Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 4,
+         "textContent": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 edge cases please\nMoved all conversions into money::convert.\nthanks — résumé ✓",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:02.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 edge cases please"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:03.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "thinking",
+             "thinking": "Looking at payments.rs"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:04.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "call_1",
+             "name": "shell",
+             "input": "{\"command\":[\"rg\",\"convert\"]}"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:05.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "call_1",
+             "content": "src/payments.rs:12: fn convert()"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:06.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "call_2",
+             "name": "apply_patch",
+             "input": "*** Begin Patch\n*** End Patch"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:07.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "call_2",
+             "content": "Done!"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:07.500Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "fc_9",
+             "name": "tool",
+             "input": {
+              "raw": true
+             }
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:07.600Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "fc_9",
+             "content": ""
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T10:00:08.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "Moved all conversions into money::convert."
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T10:00:09.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "thanks — résumé ✓"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 edge cases please"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "call_1",
+            "name": "shell",
+            "input": {
+             "0": "{",
+             "1": "\"",
+             "2": "c",
+             "3": "o",
+             "4": "m",
+             "5": "m",
+             "6": "a",
+             "7": "n",
+             "8": "d",
+             "9": "\"",
+             "10": ":",
+             "11": "[",
+             "12": "\"",
+             "13": "r",
+             "14": "g",
+             "15": "\"",
+             "16": ",",
+             "17": "\"",
+             "18": "c",
+             "19": "o",
+             "20": "n",
+             "21": "v",
+             "22": "e",
+             "23": "r",
+             "24": "t",
+             "25": "\"",
+             "26": "]",
+             "27": "}"
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "call_1",
+            "v": "src/payments.rs:12: fn convert()",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "call_2",
+            "name": "apply_patch",
+            "input": {
+             "0": "*",
+             "1": "*",
+             "2": "*",
+             "3": " ",
+             "4": "B",
+             "5": "e",
+             "6": "g",
+             "7": "i",
+             "8": "n",
+             "9": " ",
+             "10": "P",
+             "11": "a",
+             "12": "t",
+             "13": "c",
+             "14": "h",
+             "15": "\n",
+             "16": "*",
+             "17": "*",
+             "18": "*",
+             "19": " ",
+             "20": "E",
+             "21": "n",
+             "22": "d",
+             "23": " ",
+             "24": "P",
+             "25": "a",
+             "26": "t",
+             "27": "c",
+             "28": "h"
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "call_2",
+            "v": "Done!",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "fc_9",
+            "name": "tool",
+            "input": {
+             "raw": true
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "fc_9",
+            "v": "",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Moved all conversions into money::convert."
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "thanks — résumé ✓"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7651",
+         "originator": "codex_cli_rs",
+         "forkedFrom": null,
+         "cwd": "C:\\work\\codex-zst",
+         "startedAt": "2026-11-20T10:00:00.000Z",
+         "isSubagent": false
+        }
+       },
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T12-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7652.jsonl",
+        "id": "01a03f6c-fdf9-7c83-86e3-c388f81d7652",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 441
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T12:00:01.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "sub task"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "sub task"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7652",
+         "originator": "codex_cli_rs",
+         "forkedFrom": null,
+         "cwd": "C:\\work\\codex-app",
+         "startedAt": "2026-11-20T10:00:00.000Z",
+         "isSubagent": true
+        }
+       },
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T13-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7653.jsonl",
+        "id": "01a03f6c-fdf9-7c83-86e3-c388f81d7653",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 240
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T13:00:01.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "hello"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "hello"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7653",
+         "originator": null,
+         "forkedFrom": null,
+         "cwd": null,
+         "startedAt": "2026-11-20T13:00:00.000Z",
+         "isSubagent": false
+        }
+       },
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T14-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7654.jsonl",
+        "id": "01a03f6c-fdf9-7c83-86e3-c388f81d7654",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 391
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-20T14:00:01.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "hi"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "hi"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7654",
+         "originator": "codex_cli_rs",
+         "forkedFrom": null,
+         "cwd": "C:\\work\\codex-app",
+         "startedAt": "2026-11-20T10:00:00.000Z",
+         "isSubagent": false
+        }
+       },
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T15-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7655.jsonl",
+        "id": "01a03f6c-fdf9-7c83-86e3-c388f81d7655",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 369
+        },
+        "row": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7655",
+         "folder": "codex/2026/11/20",
+         "projectPath": "C:\\work\\codex-app",
+         "runtime": "codex",
+         "sessionFile": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T15-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7655.jsonl",
+         "summary": "continue from the fork",
+         "firstPrompt": "continue from the fork",
+         "created": "2026-11-20T15:00:00.000Z",
+         "modified": "2026-11-20T15:00:01.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 1,
+         "textContent": "continue from the fork",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T15:00:01.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "continue from the fork"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "continue from the fork"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7655",
+         "originator": "relay_abc123",
+         "forkedFrom": "01a03f6c-fdf9-7c83-86e3-c388f81d7650",
+         "cwd": "C:\\work\\codex-app",
+         "startedAt": "2026-11-20T15:00:00.000Z",
+         "isSubagent": false
+        }
+       },
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T16-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7656.jsonl",
+        "id": "01a03f6c-fdf9-7c83-86e3-c388f81d7656",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 183
+        },
+        "row": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7656",
+         "folder": "codex/2026/11/20",
+         "projectPath": "C:\\work\\codex-app",
+         "runtime": "codex",
+         "sessionFile": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T16-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7656.jsonl",
+         "summary": "no dates here",
+         "firstPrompt": "no dates here",
+         "created": "<BIRTH-ANY>",
+         "modified": "<BIRTH-ANY>",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 1,
+         "textContent": "no dates here",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "no dates here"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "no dates here"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7656",
+         "originator": null,
+         "forkedFrom": null,
+         "cwd": "C:\\work\\codex-app",
+         "startedAt": null,
+         "isSubagent": false
+        }
+       },
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T17-00-00-01A03F6C-FDF9-7C83-86E3-C388F81D7657.jsonl",
+        "id": "01A03F6C-FDF9-7C83-86E3-C388F81D7657",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 396
+        },
+        "row": {
+         "sessionId": "01A03F6C-FDF9-7C83-86E3-C388F81D7657",
+         "folder": "codex/2026/11/20",
+         "projectPath": "C:\\work\\codex-app",
+         "runtime": "codex",
+         "sessionFile": "<ROOT>\\codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T17-00-00-01A03F6C-FDF9-7C83-86E3-C388F81D7657.jsonl",
+         "summary": "upper case id",
+         "firstPrompt": "upper case id",
+         "created": "2026-11-20T10:00:00.000Z",
+         "modified": "2026-11-20T17:00:01.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 1,
+         "textContent": "upper case id",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-11-20T17:00:01.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "upper case id"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "upper case id"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "01A03F6C-FDF9-7C83-86E3-C388F81D7657",
+         "originator": "codex_cli_rs",
+         "forkedFrom": null,
+         "cwd": "C:\\work\\codex-app",
+         "startedAt": "2026-11-20T10:00:00.000Z",
+         "isSubagent": false
+        }
+       }
+      ]
+     },
+     {
+      "key": "codex/2026/11/21",
+      "dir": "<ROOT>\\codex\\sessions\\2026\\11\\21",
+      "project": null,
+      "folderMtime": null,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\codex\\sessions\\2026\\11\\21\\rollout-2026-11-21T09-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7660.jsonl",
+        "id": "01a03f6c-fdf9-7c83-86e3-c388f81d7660",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 435
+        },
+        "row": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7660",
+         "folder": "codex/2026/11/21",
+         "projectPath": "/home/u/linux-proj",
+         "runtime": "codex",
+         "sessionFile": "<ROOT>\\codex\\sessions\\2026\\11\\21\\rollout-2026-11-21T09-00-00-01a03f6c-fdf9-7c83-86e3-c388f81d7660.jsonl",
+         "summary": "  leading spaces kept  ",
+         "firstPrompt": "  leading spaces kept  ",
+         "created": "2026-11-21T09:00:00.000Z",
+         "modified": "2026-11-21T09:00:02.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 2,
+         "textContent": "  leading spaces kept  \nstring content",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-11-21T09:00:01.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "  leading spaces kept  "
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-11-21T09:00:02.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "string content"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "  leading spaces kept  "
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "string content"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": {
+         "sessionId": "01a03f6c-fdf9-7c83-86e3-c388f81d7660",
+         "originator": null,
+         "forkedFrom": null,
+         "cwd": "/home/u/linux-proj",
+         "startedAt": "2026-11-21T09:00:00.000Z",
+         "isSubagent": false
+        }
+       }
+      ]
+     }
+    ],
+    "titles": {
+     "01a03f6c-fdf9-7c83-86e3-c388f81d7650": "Payment helper",
+     "01a03f6c-fdf9-7c83-86e3-c388f81d7651": "New name",
+     "01a03f6c-fdf9-7c83-86e3-c388f81d7655": null
+    },
+    "models": [
+     {
+      "slug": "gpt-5",
+      "label": "GPT-5",
+      "efforts": [
+       "low",
+       "high",
+       "xhigh"
+      ],
+      "defaultEffort": "high",
+      "visible": true
+     },
+     {
+      "slug": "gpt-5-mini",
+      "label": "gpt-5-mini",
+      "efforts": [],
+      "defaultEffort": null,
+      "visible": false
+     }
+    ],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     "codex/2026/11/20",
+     "codex/2026/11/20",
+     null,
+     null,
+     "codex/my-app/chats/id",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "codex/C-work/agent-transcripts/c1",
+     null,
+     null,
+     null,
+     null,
+     "codex/abc/.system_generated/logs",
+     "codex/abc/.system_generated/logs",
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "undefined",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--dangerously-bypass-approvals-and-sandbox"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--sandbox",
+      "workspace-write",
+      "--ask-for-approval",
+      "on-request",
+      "--model",
+      "gpt-5",
+      "-c",
+      "model_reasoning_effort=\"xhigh\"",
+      "--add-dir",
+      "C:\\a",
+      "--add-dir",
+      "C:\\b"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--sandbox",
+      "danger-full-access",
+      "--add-dir",
+      "x"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--sandbox",
+      "read-only"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--model",
+      "123"
+     ],
+     [
+      "fork",
+      "parent-id",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "-c",
+      "model_reasoning_effort=\"low\"",
+      "hello there"
+     ],
+     [
+      "fork",
+      "parent-id",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]"
+     ],
+     [
+      "resume",
+      "sid-1",
+      "-c",
+      "tui.notifications=true",
+      "-c",
+      "tui.notification_method=\"osc9\"",
+      "-c",
+      "tui.notification_condition=\"always\"",
+      "-c",
+      "tui.terminal_title=[\"activity\",\"project-name\"]",
+      "--dangerously-bypass-approvals-and-sandbox"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     "idle",
+     "idle",
+     "attention",
+     "idle",
+     "idle",
+     "busy",
+     "busy",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "busy",
+     "attention",
+     "attention",
+     "idle",
+     "idle"
+    ],
+    "notify": [
+     null,
+     null,
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle"
+    ],
+    "matches": [
+     true,
+     false,
+     true,
+     true,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "launchEnv": {
+     "CODEX_INTERNAL_ORIGINATOR_OVERRIDE": "relay_1234abcdXYZ9"
+    }
+   },
+   "gemini": {
+    "info": {
+     "id": "gemini",
+     "label": "Gemini",
+     "binary": "gemini",
+     "folderPrefix": "gemini/",
+     "groupsByProject": true,
+     "hasLaunchMatcher": false,
+     "launchBinary": "gemini",
+     "sessionsRoot": "<ROOT>\\gemini\\.gemini\\tmp",
+     "titleIndexPath": null
+    },
+    "available": true,
+    "folders": [
+     {
+      "key": "gemini/my-app",
+      "dir": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats",
+      "project": "C:\\work\\my-app",
+      "folderMtime": null,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats\\session-2026-12-01T09-00-aaaabbbb.json",
+        "id": "aaaabbbb-0000-4000-8000-000000000001",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 329
+        },
+        "row": {
+         "sessionId": "aaaabbbb-0000-4000-8000-000000000001",
+         "folder": "gemini/my-app",
+         "projectPath": "C:\\work\\my-app",
+         "runtime": "gemini",
+         "sessionFile": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats\\session-2026-12-01T09-00-aaaabbbb.json",
+         "summary": "legacy question",
+         "firstPrompt": "legacy question",
+         "created": "2026-12-01T09:00:00.000Z",
+         "modified": "2026-12-01T09:02:00.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 2,
+         "textContent": "legacy question\nlegacy answer",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-01T09:01:00.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "legacy question"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-01T09:02:00.000Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "legacy answer"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "legacy question"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "legacy answer"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": null
+       },
+       {
+        "path": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats\\session-2026-12-02T09-00-cccccccc.jsonl",
+        "id": "cccccccc-0000-4000-8000-000000000002",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 175
+        },
+        "row": null,
+        "viewer": [],
+        "records": [],
+        "signals": null
+       },
+       {
+        "path": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats\\session-2026-12-03T09-00-dddddddd.jsonl",
+        "id": null,
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 84
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-03T09:00:01.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "orphan"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "orphan"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": null
+       },
+       {
+        "path": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats\\session-2026-12-04T09-00-eeeeeeee.jsonl",
+        "id": "eeeeeeee-0000-4000-8000-000000000004",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 99
+        },
+        "row": {
+         "sessionId": "eeeeeeee-0000-4000-8000-000000000004",
+         "folder": "gemini/my-app",
+         "projectPath": "C:\\work\\my-app",
+         "runtime": "gemini",
+         "sessionFile": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats\\session-2026-12-04T09-00-eeeeeeee.jsonl",
+         "summary": "undated",
+         "firstPrompt": "undated",
+         "created": "<BIRTH>",
+         "modified": "2026-11-30T12:00:00.001Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 1,
+         "textContent": "undated",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "undated"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "undated"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": null
+       },
+       {
+        "path": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats\\session-2026-12-13T10-00-9b1c0d2e.jsonl",
+        "id": "9b1c0d2e-1111-4222-8333-444455556666",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 2405
+        },
+        "row": {
+         "sessionId": "9b1c0d2e-1111-4222-8333-444455556666",
+         "folder": "gemini/my-app",
+         "projectPath": "C:\\work\\my-app",
+         "runtime": "gemini",
+         "sessionFile": "<ROOT>\\gemini\\.gemini\\tmp\\my-app\\chats\\session-2026-12-13T10-00-9b1c0d2e.jsonl",
+         "summary": "Fix the login bug",
+         "firstPrompt": "Fix the login bug",
+         "created": "2026-12-13T10:00:00.000Z",
+         "modified": "2026-12-13T10:11:00.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 5,
+         "textContent": "reordered first\nFix the login bug\nPatched auth.ts.\nshown text\npart one part two",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "Fix login bug"
+        },
+        "viewer": [
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-13T10:11:00.000Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "reordered first"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-13T10:01:00.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "Fix the login bug"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-13T10:02:00.000Z",
+          "message": {
+           "role": "assistant",
+           "model": "gemini-2.5-pro",
+           "content": [
+            {
+             "type": "thinking",
+             "thinking": "Plan: read auth.ts\nsecond"
+            },
+            {
+             "type": "text",
+             "text": "Patched auth.ts."
+            },
+            {
+             "type": "tool_use",
+             "id": "tc-1",
+             "name": "ReadFile",
+             "input": {
+              "file_path": "auth.ts"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "tc-2",
+             "name": "run_shell",
+             "input": {
+              "command": "npm test"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "tc-3",
+             "name": "write_file",
+             "input": {}
+            },
+            {
+             "type": "tool_use",
+             "id": "tc-4",
+             "name": "glob",
+             "input": {}
+            },
+            {
+             "type": "tool_use",
+             "id": "tc-5",
+             "name": "pending_tool",
+             "input": {}
+            },
+            {
+             "type": "tool_use",
+             "id": "tc-9",
+             "name": "late",
+             "input": {}
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-13T10:02:00.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc-1",
+             "content": "masked-output",
+             "is_error": false
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc-2",
+             "content": "exit 1",
+             "is_error": true
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc-3",
+             "content": "User cancelled",
+             "is_error": false
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc-4",
+             "content": "{\"files\":[\"a\",\"b\"]}\nmore",
+             "is_error": false
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc-9",
+             "content": "plain string",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-13T10:07:00.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "⚠ Quota exceeded"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-13T10:08:00.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "what I typed"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-13T10:09:00.000Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "part one part two"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "reordered first"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Fix the login bug"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Patched auth.ts."
+           },
+           {
+            "t": "tool",
+            "id": "tc-1",
+            "name": "ReadFile",
+            "input": {
+             "file_path": "auth.ts"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "tc-2",
+            "name": "run_shell",
+            "input": {
+             "command": "npm test"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "tc-3",
+            "name": "write_file",
+            "input": {}
+           },
+           {
+            "t": "tool",
+            "id": "tc-4",
+            "name": "glob",
+            "input": {}
+           },
+           {
+            "t": "tool",
+            "id": "tc-5",
+            "name": "pending_tool",
+            "input": {}
+           },
+           {
+            "t": "tool",
+            "id": "tc-9",
+            "name": "late",
+            "input": {}
+           }
+          ],
+          "model": "gemini-2.5-pro",
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "tc-1",
+            "v": "masked-output",
+            "err": false
+           },
+           {
+            "t": "result",
+            "id": "tc-2",
+            "v": "exit 1",
+            "err": true
+           },
+           {
+            "t": "result",
+            "id": "tc-3",
+            "v": "User cancelled",
+            "err": false
+           },
+           {
+            "t": "result",
+            "id": "tc-4",
+            "v": "{\"files\":[\"a\",\"b\"]}\nmore",
+            "err": false
+           },
+           {
+            "t": "result",
+            "id": "tc-9",
+            "v": "plain string",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "⚠ Quota exceeded"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "what I typed"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "part one part two"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": null
+       }
+      ]
+     },
+     {
+      "key": "gemini/orphan-slug",
+      "dir": "<ROOT>\\gemini\\.gemini\\tmp\\orphan-slug\\chats",
+      "project": null,
+      "folderMtime": null,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\gemini\\.gemini\\tmp\\orphan-slug\\chats\\session-2026-12-05T09-00-ffffffff.jsonl",
+        "id": "ffffffff-0000-4000-8000-000000000005",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 141
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-05T09:00:01.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "no project"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "no project"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": null
+       }
+      ]
+     }
+    ],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     "gemini/my-app",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "undefined"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "yolo"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "plan"
+     ],
+     [
+      "--session-id",
+      "sid-1",
+      "--approval-mode",
+      "auto_edit"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "auto_edit",
+      "--model",
+      "gemini-2.5-pro"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "yolo"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--approval-mode",
+      "yolo"
+     ]
+    ],
+    "needsId": [
+     false,
+     false,
+     false,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     "idle",
+     "attention",
+     "busy",
+     "idle",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "attention",
+     "attention",
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     null,
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     null,
+     "attention",
+     null,
+     null,
+     "attention",
+     null,
+     null,
+     "idle",
+     null,
+     "attention",
+     "attention"
+    ],
+    "matches": null,
+    "launchEnv": null
+   },
+   "opencode": {
+    "info": {
+     "id": "opencode",
+     "label": "OpenCode",
+     "binary": "opencode",
+     "folderPrefix": "opencode/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "opencode",
+     "sessionsRoot": "<ROOT>\\xdg\\opencode",
+     "titleIndexPath": null
+    },
+    "available": true,
+    "folders": [
+     {
+      "key": "opencode/db",
+      "dir": "<ROOT>\\xdg\\opencode",
+      "project": null,
+      "folderMtime": 1796040000000.6,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\xdg\\opencode\\opencode-beta.db::ses_beta_ch",
+        "id": "ses_beta_ch",
+        "stat": {
+         "mtimeMs": 1765900001000,
+         "size": 1765900001000
+        },
+        "row": {
+         "sessionId": "ses_beta_ch",
+         "folder": "opencode/db",
+         "projectPath": "\\home\\u\\proj",
+         "runtime": "opencode",
+         "sessionFile": "<ROOT>\\xdg\\opencode\\opencode-beta.db::ses_beta_ch",
+         "summary": "beta prompt",
+         "firstPrompt": "beta prompt",
+         "created": "2025-12-16T15:46:40.000Z",
+         "modified": "2025-12-16T15:46:41.000Z",
+         "fileMtime": "2025-12-16T15:46:41.000Z",
+         "messageCount": 1,
+         "textContent": "beta prompt",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "Beta channel"
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2025-12-16T15:46:40.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "beta prompt"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "beta prompt"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "ses_beta_ch",
+         "cwd": "\\home\\u\\proj",
+         "startedAt": "2025-12-16T15:46:40.000Z"
+        }
+       },
+       {
+        "path": "<ROOT>\\xdg\\opencode\\opencode.db::ses_both_x",
+        "id": "ses_both_x",
+        "stat": {
+         "mtimeMs": 1765800002000,
+         "size": 1765800002000
+        },
+        "row": {
+         "sessionId": "ses_both_x",
+         "folder": "opencode/db",
+         "projectPath": "C:\\work\\both",
+         "runtime": "opencode",
+         "sessionFile": "<ROOT>\\xdg\\opencode\\opencode.db::ses_both_x",
+         "summary": "both schemas",
+         "firstPrompt": "both schemas",
+         "created": "2025-12-15T12:00:00.000Z",
+         "modified": "2025-12-15T12:00:02.000Z",
+         "fileMtime": "2025-12-15T12:00:02.000Z",
+         "messageCount": 1,
+         "textContent": "both schemas",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "v2 title"
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2025-12-15T12:00:00.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "both schemas"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "both schemas"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "ses_both_x",
+         "cwd": "C:\\work\\both",
+         "startedAt": "2025-12-15T12:00:00.000Z"
+        }
+       },
+       {
+        "path": "<ROOT>\\xdg\\opencode\\opencode.db::ses_empty",
+        "id": "ses_empty",
+        "stat": {
+         "mtimeMs": 1765600000000,
+         "size": 1765600000000
+        },
+        "row": null,
+        "viewer": [],
+        "records": [],
+        "signals": {
+         "sessionId": "ses_empty",
+         "cwd": "C:\\work\\api",
+         "startedAt": "2025-12-13T04:26:40.000Z"
+        }
+       },
+       {
+        "path": "<ROOT>\\xdg\\opencode\\opencode.db::ses_new_web",
+        "id": "ses_new_web",
+        "stat": {
+         "mtimeMs": 1765700009000,
+         "size": 1765700009000
+        },
+        "row": {
+         "sessionId": "ses_new_web",
+         "folder": "opencode/db",
+         "projectPath": "C:\\work\\web",
+         "runtime": "opencode",
+         "sessionFile": "<ROOT>\\xdg\\opencode\\opencode.db::ses_new_web",
+         "summary": "add dark mode",
+         "firstPrompt": "add dark mode",
+         "created": "2025-12-14T08:13:20.000Z",
+         "modified": "2025-12-14T08:13:29.000Z",
+         "fileMtime": "2025-12-14T08:13:29.000Z",
+         "messageCount": 4,
+         "textContent": "add dark mode\nDone.\ninline string content\ninline array",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2025-12-14T08:13:20.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "add dark mode"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2025-12-14T08:13:21.000Z",
+          "message": {
+           "role": "assistant",
+           "model": "claude-x",
+           "content": [
+            {
+             "type": "thinking",
+             "thinking": "css vars"
+            },
+            {
+             "type": "tool_use",
+             "id": "call_9",
+             "name": "edit",
+             "input": {
+              "path": "b.css"
+             }
+            },
+            {
+             "type": "text",
+             "text": "Done."
+            },
+            {
+             "type": "tool_use",
+             "id": "call_10",
+             "name": "read",
+             "input": "not json"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2025-12-14T08:13:21.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "call_9",
+             "content": "denied",
+             "is_error": true
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "call_10",
+             "content": "file body",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2025-12-14T08:13:21.500Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "inline string content"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2025-12-14T08:13:21.600Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "inline array"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "add dark mode"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "call_9",
+            "name": "edit",
+            "input": {
+             "path": "b.css"
+            }
+           },
+           {
+            "t": "text",
+            "v": "Done."
+           },
+           {
+            "t": "tool",
+            "id": "call_10",
+            "name": "read",
+            "input": {
+             "0": "n",
+             "1": "o",
+             "2": "t",
+             "3": " ",
+             "4": "j",
+             "5": "s",
+             "6": "o",
+             "7": "n"
+            }
+           }
+          ],
+          "model": "claude-x",
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "call_9",
+            "v": "denied",
+            "err": true
+           },
+           {
+            "t": "result",
+            "id": "call_10",
+            "v": "file body",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "inline string content"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "inline array"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": {
+         "sessionId": "ses_new_web",
+         "cwd": "C:\\work\\web",
+         "startedAt": "2025-12-14T08:13:20.000Z"
+        }
+       },
+       {
+        "path": "<ROOT>\\xdg\\opencode\\opencode.db::ses_nodir",
+        "id": "ses_nodir",
+        "stat": {
+         "mtimeMs": 1765600005000,
+         "size": 1765600005000
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2025-12-13T04:26:40.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "no dir"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "no dir"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "ses_nodir",
+         "cwd": null,
+         "startedAt": "2025-12-13T04:26:40.000Z"
+        }
+       },
+       {
+        "path": "<ROOT>\\xdg\\opencode\\opencode.db::ses_old_api",
+        "id": "ses_old_api",
+        "stat": {
+         "mtimeMs": 1765600005000,
+         "size": 1765600005000
+        },
+        "row": {
+         "sessionId": "ses_old_api",
+         "folder": "opencode/db",
+         "projectPath": "C:\\work\\api",
+         "runtime": "opencode",
+         "sessionFile": "<ROOT>\\xdg\\opencode\\opencode.db::ses_old_api",
+         "summary": "fix the api",
+         "firstPrompt": "fix the api",
+         "created": "2025-12-13T04:26:40.000Z",
+         "modified": "2025-12-13T04:26:45.000Z",
+         "fileMtime": "2025-12-13T04:26:45.000Z",
+         "messageCount": 2,
+         "textContent": "fix the api\nFixed.",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "Fix api"
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2025-12-13T04:26:40.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "fix the api"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2025-12-13T04:26:41.000Z",
+          "message": {
+           "role": "assistant",
+           "model": "gpt-x",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "call_1",
+             "name": "read",
+             "input": {
+              "filePath": "a.ts"
+             }
+            },
+            {
+             "type": "text",
+             "text": "Fixed."
+            },
+            {
+             "type": "tool_use",
+             "id": "p4",
+             "name": "bash",
+             "input": {
+              "command": "ls"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "call_5",
+             "name": "tool",
+             "input": {}
+            },
+            {
+             "type": "tool_use",
+             "id": "call_6",
+             "name": "list",
+             "input": {}
+            },
+            {
+             "type": "thinking",
+             "thinking": "thinking hard"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2025-12-13T04:26:41.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "call_1",
+             "content": "x = 1",
+             "is_error": false
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "p4",
+             "content": "error",
+             "is_error": true
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "call_6",
+             "content": "a\n[file file:///b]\n",
+             "is_error": false
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "fix the api"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "call_1",
+            "name": "read",
+            "input": {
+             "filePath": "a.ts"
+            }
+           },
+           {
+            "t": "text",
+            "v": "Fixed."
+           },
+           {
+            "t": "tool",
+            "id": "p4",
+            "name": "bash",
+            "input": {
+             "command": "ls"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "call_5",
+            "name": "tool",
+            "input": {}
+           },
+           {
+            "t": "tool",
+            "id": "call_6",
+            "name": "list",
+            "input": {}
+           }
+          ],
+          "model": "gpt-x",
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "call_1",
+            "v": "x = 1",
+            "err": false
+           },
+           {
+            "t": "result",
+            "id": "p4",
+            "v": "error",
+            "err": true
+           },
+           {
+            "t": "result",
+            "id": "call_6",
+            "v": "a\n[file file:///b]\n",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "ses_old_api",
+         "cwd": "C:\\work\\api",
+         "startedAt": "2025-12-13T04:26:40.000Z"
+        }
+       }
+      ]
+     }
+    ],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "opencode/db",
+     "opencode/db",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [
+      "-s",
+      "undefined"
+     ],
+     [],
+     [
+      "-s",
+      "sid-1",
+      "--auto"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [],
+     [
+      "-s",
+      "sid-1"
+     ],
+     [
+      "-s",
+      "sid-1",
+      "--auto"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "idle",
+     "idle",
+     null,
+     null,
+     null,
+     "attention",
+     "attention",
+     null,
+     null,
+     "idle",
+     null,
+     "attention",
+     null
+    ],
+    "matches": [
+     false,
+     true,
+     true,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "launchEnv": null
+   },
+   "amp": {
+    "info": {
+     "id": "amp",
+     "label": "Amp",
+     "binary": "amp",
+     "folderPrefix": "amp/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "amp",
+     "sessionsRoot": "<ROOT>\\local\\amp\\logs",
+     "titleIndexPath": null
+    },
+    "available": true,
+    "folders": [
+     {
+      "key": "amp/threads",
+      "dir": "<ROOT>\\local\\amp\\logs",
+      "project": null,
+      "folderMtime": 1796040000000.6,
+      "transcripts": [
+       {
+        "path": "amp::T-11111111",
+        "id": "T-11111111",
+        "stat": {
+         "mtimeMs": 1796889600000,
+         "size": 6
+        },
+        "row": {
+         "sessionId": "T-11111111",
+         "folder": "amp/threads",
+         "projectPath": "C:\\work\\amp-app",
+         "runtime": "amp",
+         "sessionFile": "amp::T-11111111",
+         "summary": "Fix flaky test",
+         "firstPrompt": "Fix flaky test",
+         "created": "2026-12-10T08:00:00.000Z",
+         "modified": "2026-12-10T08:00:00.000Z",
+         "fileMtime": "2026-12-10T08:00:00.000Z",
+         "messageCount": 6,
+         "textContent": "Fix flaky test",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "Fix flaky test"
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-10T07:59:00.000Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "list files"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2025-12-10T07:59:01.000Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "thinking",
+             "thinking": "use read"
+            },
+            {
+             "type": "tool_use",
+             "id": "t1",
+             "name": "read",
+             "input": {
+              "path": "."
+             }
+            },
+            {
+             "type": "thinking",
+             "thinking": "alt thinking"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "t1",
+             "content": "a.js\nb.js\nc.js\n",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "and this"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "t2",
+             "content": "{\"files\":1}",
+             "is_error": true
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "t3",
+             "content": "boom",
+             "is_error": true
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "One file."
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "list files"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "t1",
+            "name": "read",
+            "input": {
+             "path": "."
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "t1",
+            "v": "a.js\nb.js\nc.js\n",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "and this"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "t2",
+            "v": "{\"files\":1}",
+            "err": true
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "t3",
+            "v": "boom",
+            "err": true
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "One file."
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": {
+         "sessionId": "T-11111111",
+         "cwd": "C:\\work\\amp-app",
+         "updatedAt": 1796889600000
+        }
+       },
+       {
+        "path": "amp::T-22222222",
+        "id": "T-22222222",
+        "stat": {
+         "mtimeMs": 1796976000000,
+         "size": 0
+        },
+        "row": {
+         "sessionId": "T-22222222",
+         "folder": "amp/threads",
+         "projectPath": "C:\\work\\amp space",
+         "runtime": "amp",
+         "sessionFile": "amp::T-22222222",
+         "summary": "Amp thread",
+         "firstPrompt": "Amp thread",
+         "created": "2026-12-11T08:00:00.000Z",
+         "modified": "2026-12-11T08:00:00.000Z",
+         "fileMtime": "2026-12-11T08:00:00.000Z",
+         "messageCount": 0,
+         "textContent": "Amp thread",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "assistant",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "# Thread\n\nmarkdown body\n"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "# Thread\n\nmarkdown body\n"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": {
+         "sessionId": "T-22222222",
+         "cwd": "C:\\work\\amp space",
+         "updatedAt": 1796976000000
+        }
+       },
+       {
+        "path": "amp::T-33333333",
+        "id": "T-33333333",
+        "stat": {
+         "mtimeMs": 1797062400000,
+         "size": 2
+        },
+        "row": null,
+        "viewer": [],
+        "records": [],
+        "signals": {
+         "sessionId": "T-33333333",
+         "cwd": null,
+         "updatedAt": 1797062400000
+        }
+       },
+       {
+        "path": "amp::T-44444444",
+        "id": "T-44444444",
+        "stat": {
+         "mtimeMs": 1797058800000,
+         "size": 0
+        },
+        "row": {
+         "sessionId": "T-44444444",
+         "folder": "amp/threads",
+         "projectPath": "C:\\work\\plain",
+         "runtime": "amp",
+         "sessionFile": "amp::T-44444444",
+         "summary": "Plain tree",
+         "firstPrompt": "Plain tree",
+         "created": "2026-12-12T07:00:00.000Z",
+         "modified": "2026-12-12T07:00:00.000Z",
+         "fileMtime": "2026-12-12T07:00:00.000Z",
+         "messageCount": 0,
+         "textContent": "Plain tree",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "Plain tree"
+        },
+        "viewer": [],
+        "records": [],
+        "signals": {
+         "sessionId": "T-44444444",
+         "cwd": "C:\\work\\plain",
+         "updatedAt": 1797058800000
+        }
+       }
+      ]
+     }
+    ],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     "amp::abc",
+     "amp::abc",
+     null
+    ],
+    "watch": [
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads",
+     "amp/threads"
+    ],
+    "launch": [
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [
+      "threads",
+      "continue",
+      "undefined"
+     ],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1",
+      "--dangerously-allow-all"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [],
+     [
+      "threads",
+      "continue",
+      "sid-1"
+     ],
+     [
+      "threads",
+      "continue",
+      "sid-1",
+      "--dangerously-allow-all"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "busy",
+     "idle",
+     "attention",
+     "idle",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "idle",
+     "attention",
+     "attention",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     true,
+     false
+    ],
+    "launchEnv": null
+   },
+   "kiro": {
+    "info": {
+     "id": "kiro",
+     "label": "Kiro",
+     "binary": "kiro-cli",
+     "folderPrefix": "kiro/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "kiro-cli",
+     "sessionsRoot": "<ROOT>\\local\\kiro-cli",
+     "titleIndexPath": null
+    },
+    "available": true,
+    "folders": [
+     {
+      "key": "kiro/db",
+      "dir": "<ROOT>\\local\\kiro-cli",
+      "project": null,
+      "folderMtime": 1796040000000.6,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0001",
+        "id": "conv-0001",
+        "stat": {
+         "mtimeMs": 1764583260000,
+         "size": 1764583260000
+        },
+        "row": {
+         "sessionId": "conv-0001",
+         "folder": "kiro/db",
+         "projectPath": "C:\\work\\app",
+         "runtime": "kiro",
+         "sessionFile": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0001",
+         "summary": "list files",
+         "firstPrompt": "list files",
+         "created": "2025-12-01T10:00:00.000Z",
+         "modified": "2025-12-01T10:01:00.000Z",
+         "fileMtime": "2025-12-01T10:01:00.000Z",
+         "messageCount": 8,
+         "textContent": "list files\n  second prompt  ",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-01T10:00:00Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "list files"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-01T10:00:00Z",
+          "message": {
+           "role": "assistant",
+           "model": "claude-x",
+           "content": [
+            {
+             "type": "text",
+             "text": "Let me look."
+            },
+            {
+             "type": "tool_use",
+             "id": "tu1",
+             "name": "fsRead",
+             "input": {
+              "path": "."
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "tu2",
+             "name": "shell",
+             "input": {
+              "cmd": "ls"
+             }
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "tu1",
+             "content": "a.txt",
+             "is_error": false
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "tu2",
+             "content": "out\nerr\n{\"exit_status\":\"1\"}\nraw",
+             "is_error": true
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "tu3",
+             "content": ""
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "One file: a.txt"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-01T10:05:00Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "  second prompt  "
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "list files"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Let me look."
+           },
+           {
+            "t": "tool",
+            "id": "tu1",
+            "name": "fsRead",
+            "input": {
+             "path": "."
+            }
+           },
+           {
+            "t": "tool",
+            "id": "tu2",
+            "name": "shell",
+            "input": {
+             "cmd": "ls"
+            }
+           }
+          ],
+          "model": "claude-x",
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "tu1",
+            "v": "a.txt",
+            "err": false
+           },
+           {
+            "t": "result",
+            "id": "tu2",
+            "v": "out\nerr\n{\"exit_status\":\"1\"}\nraw",
+            "err": true
+           },
+           {
+            "t": "result",
+            "id": "tu3",
+            "v": "",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "One file: a.txt"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "  second prompt  "
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "conv-0001",
+         "cwd": "C:\\work\\app",
+         "created": 1764583200000
+        }
+       },
+       {
+        "path": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0002",
+        "id": "conv-0002",
+        "stat": {
+         "mtimeMs": 1764583200000,
+         "size": 1764583200000
+        },
+        "row": {
+         "sessionId": "conv-0002",
+         "folder": "kiro/db",
+         "projectPath": "C:\\work\\secs",
+         "runtime": "kiro",
+         "sessionFile": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0002",
+         "summary": "seconds based",
+         "firstPrompt": "seconds based",
+         "created": "2025-12-01T10:00:00.000Z",
+         "modified": "2025-12-01T10:00:00.000Z",
+         "fileMtime": "2025-12-01T10:00:00.000Z",
+         "messageCount": 2,
+         "textContent": "seconds based",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "seconds based"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "seconds based"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "conv-0002",
+         "cwd": "C:\\work\\secs",
+         "created": 1764583200000
+        }
+       },
+       {
+        "path": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0003",
+        "id": "conv-0003",
+        "stat": {
+         "mtimeMs": 1796209200000,
+         "size": 1796209200000
+        },
+        "row": {
+         "sessionId": "conv-0003",
+         "folder": "kiro/db",
+         "projectPath": "C:\\work\\dates",
+         "runtime": "kiro",
+         "sessionFile": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0003",
+         "summary": "string dates",
+         "firstPrompt": "string dates",
+         "created": "2026-12-02T10:00:00.000Z",
+         "modified": "2026-12-02T11:00:00.000Z",
+         "fileMtime": "2026-12-02T11:00:00.000Z",
+         "messageCount": 2,
+         "textContent": "string dates",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "string dates"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "string dates"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "conv-0003",
+         "cwd": "C:\\work\\dates",
+         "created": 1796205600000
+        }
+       },
+       {
+        "path": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0004",
+        "id": "conv-0004",
+        "stat": {
+         "mtimeMs": 1764583260000,
+         "size": 1764583260000
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "no dir"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "no dir"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "conv-0004",
+         "cwd": null,
+         "created": 1764583200000
+        }
+       },
+       {
+        "path": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0005",
+        "id": "conv-0005",
+        "stat": {
+         "mtimeMs": 1764583260000,
+         "size": 1764583260000
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "assistant",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "no prompt"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "no prompt"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": {
+         "sessionId": "conv-0005",
+         "cwd": "C:\\work\\app",
+         "created": 1764583200000
+        }
+       },
+       {
+        "path": "<ROOT>\\local\\kiro-cli\\data.sqlite3::conv-0006",
+        "id": "conv-0006",
+        "stat": {
+         "mtimeMs": 1764583260000,
+         "size": 1764583260000
+        },
+        "row": null,
+        "viewer": [],
+        "records": [],
+        "signals": {
+         "sessionId": "conv-0006",
+         "cwd": "C:\\work\\app",
+         "created": 1764583200000
+        }
+       }
+      ]
+     }
+    ],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "kiro/db",
+     "kiro/db",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "undefined"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1",
+      "--trust-all-tools"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1"
+     ],
+     [
+      "chat",
+      "--resume-id",
+      "sid-1",
+      "--trust-all-tools"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     "idle",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "idle",
+     "idle",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "idle"
+    ],
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false
+    ],
+    "launchEnv": null
+   },
+   "cursor": {
+    "info": {
+     "id": "cursor",
+     "label": "Cursor",
+     "binary": "cursor-agent",
+     "folderPrefix": "cursor/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": false,
+     "launchBinary": "cursor-agent",
+     "sessionsRoot": "<ROOT>\\cursor\\projects",
+     "titleIndexPath": null
+    },
+    "available": true,
+    "folders": [
+     {
+      "key": "cursor/projects",
+      "dir": "<ROOT>\\cursor\\projects",
+      "project": null,
+      "folderMtime": 1796040000000.6,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\cursor\\projects\\C-work-blog\\agent-transcripts\\c0ffee00-1111-4222-8333-444455556666\\c0ffee00-1111-4222-8333-444455556666.jsonl",
+        "id": "c0ffee00-1111-4222-8333-444455556666",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 501
+        },
+        "row": {
+         "sessionId": "c0ffee00-1111-4222-8333-444455556666",
+         "folder": "cursor/projects",
+         "projectPath": "C:\\work\\blog",
+         "runtime": "cursor",
+         "sessionFile": "<ROOT>\\cursor\\projects\\C-work-blog\\agent-transcripts\\c0ffee00-1111-4222-8333-444455556666\\c0ffee00-1111-4222-8333-444455556666.jsonl",
+         "summary": "add a search box",
+         "firstPrompt": "add a search box",
+         "created": "2025-12-13T04:26:40.000Z",
+         "modified": "2025-12-13T04:28:20.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 6,
+         "textContent": "add a search box\nLooking at the header.\nAdded it.\n   \nstring prompt\n",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "Add search"
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "add a search box"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "Looking at the header."
+            },
+            {
+             "type": "tool_use",
+             "id": "cursor-tool-1",
+             "name": "read_file",
+             "input": {
+              "path": "header.tsx"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "own-id",
+             "name": "edit",
+             "input": {}
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "cursor-tool-1",
+             "content": ""
+            },
+            {
+             "type": "tool_result",
+             "tool_use_id": "own-id",
+             "content": ""
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "Added it."
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "string prompt"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "add a search box"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Looking at the header."
+           },
+           {
+            "t": "tool",
+            "id": "cursor-tool-1",
+            "name": "read_file",
+            "input": {
+             "path": "header.tsx"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "own-id",
+            "name": "edit",
+            "input": {}
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "cursor-tool-1",
+            "v": "",
+            "err": false
+           },
+           {
+            "t": "result",
+            "id": "own-id",
+            "v": "",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Added it."
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "string prompt"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": null
+       },
+       {
+        "path": "<ROOT>\\cursor\\projects\\C-work-other\\agent-transcripts\\c0ffee00-1111-4222-8333-444455556668\\c0ffee00-1111-4222-8333-444455556668.jsonl",
+        "id": "c0ffee00-1111-4222-8333-444455556668",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 167
+        },
+        "row": {
+         "sessionId": "c0ffee00-1111-4222-8333-444455556668",
+         "folder": "cursor/projects",
+         "projectPath": "C:\\work\\other",
+         "runtime": "cursor",
+         "sessionFile": "<ROOT>\\cursor\\projects\\C-work-other\\agent-transcripts\\c0ffee00-1111-4222-8333-444455556668\\c0ffee00-1111-4222-8333-444455556668.jsonl",
+         "summary": "dates from file",
+         "firstPrompt": "dates from file",
+         "created": "<BIRTH-ANY>",
+         "modified": "2026-11-30T12:00:00.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 2,
+         "textContent": "assistant first\ndates from file",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "assistant",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "assistant first"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "dates from file"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "assistant first"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "dates from file"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": null
+       }
+      ]
+     }
+    ],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "cursor/projects",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "undefined"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--force"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--mode",
+      "plan"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--new-session-id",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1"
+     ],
+     [
+      "--resume",
+      "sid-1",
+      "--force"
+     ]
+    ],
+    "needsId": [
+     false,
+     false,
+     false,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     "idle",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle"
+    ],
+    "matches": null,
+    "launchEnv": null
+   },
+   "copilot": {
+    "info": {
+     "id": "copilot",
+     "label": "Copilot",
+     "binary": "copilot",
+     "folderPrefix": "copilot/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": false,
+     "launchBinary": "copilot",
+     "sessionsRoot": "<ROOT>\\copilot\\session-state",
+     "titleIndexPath": null
+    },
+    "available": true,
+    "folders": [
+     {
+      "key": "copilot/state",
+      "dir": "<ROOT>\\copilot\\session-state",
+      "project": null,
+      "folderMtime": 1796040000000.6,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\copilot\\session-state\\1b2c3d4e-0000-4000-8000-00000000abcd\\events.jsonl",
+        "id": "1b2c3d4e-0000-4000-8000-00000000abcd",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 1602
+        },
+        "row": {
+         "sessionId": "1b2c3d4e-0000-4000-8000-00000000abcd",
+         "folder": "copilot/state",
+         "projectPath": "C:\\work\\shop",
+         "runtime": "copilot",
+         "sessionFile": "<ROOT>\\copilot\\session-state\\1b2c3d4e-0000-4000-8000-00000000abcd\\events.jsonl",
+         "summary": "fix the checkout total",
+         "firstPrompt": "fix the checkout total",
+         "created": "2026-12-13T09:00:00Z",
+         "modified": "2026-12-13T09:00:13Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 4,
+         "textContent": "fix the checkout total\nReading cart.ts\nFixed the rounding.\n",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "Fix checkout"
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-13T09:00:05Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "fix the checkout total"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-13T09:00:09Z",
+          "message": {
+           "role": "assistant",
+           "model": "gpt-x",
+           "content": [
+            {
+             "type": "thinking",
+             "thinking": "check rounding"
+            },
+            {
+             "type": "text",
+             "text": "Reading cart.ts"
+            },
+            {
+             "type": "tool_use",
+             "id": "tc1",
+             "name": "view",
+             "input": {
+              "path": "cart.ts"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "tc2",
+             "name": "Run tests",
+             "input": {
+              "command": "npm test"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "tc3",
+             "name": "grep",
+             "input": {
+              "arguments": "not json"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "tc4",
+             "name": "tool",
+             "input": {}
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-13T09:00:10Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc1",
+             "content": "export const total = 1",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-13T09:00:10Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc2",
+             "content": "tests failed",
+             "is_error": true
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-13T09:00:10Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc3",
+             "content": "match 1\nmatch 2\n{\"other\":1}",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "tc4",
+             "content": "",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-13T09:00:12Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "Fixed the rounding."
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "fix the checkout total"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Reading cart.ts"
+           },
+           {
+            "t": "tool",
+            "id": "tc1",
+            "name": "view",
+            "input": {
+             "path": "cart.ts"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "tc2",
+            "name": "Run tests",
+            "input": {
+             "command": "npm test"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "tc3",
+            "name": "grep",
+            "input": {
+             "arguments": "not json"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "tc4",
+            "name": "tool",
+            "input": {}
+           }
+          ],
+          "model": "gpt-x",
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "tc1",
+            "v": "export const total = 1",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "tc2",
+            "v": "tests failed",
+            "err": true
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "tc3",
+            "v": "match 1\nmatch 2\n{\"other\":1}",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "tc4",
+            "v": "",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Fixed the rounding."
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": null
+       },
+       {
+        "path": "<ROOT>\\copilot\\session-state\\1b2c3d4e-0000-4000-8000-00000000abce\\events.jsonl",
+        "id": "1b2c3d4e-0000-4000-8000-00000000abce",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 240
+        },
+        "row": {
+         "sessionId": "1b2c3d4e-0000-4000-8000-00000000abce",
+         "folder": "copilot/state",
+         "projectPath": "C:\\work\\from-events",
+         "runtime": "copilot",
+         "sessionFile": "<ROOT>\\copilot\\session-state\\1b2c3d4e-0000-4000-8000-00000000abce\\events.jsonl",
+         "summary": "array \ncontent",
+         "firstPrompt": "array \ncontent",
+         "created": "2026-12-14T09:00:05Z",
+         "modified": "2026-12-14T09:00:05Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 1,
+         "textContent": "array \ncontent",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-14T09:00:05Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "array \ncontent"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "array \ncontent"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": null
+       },
+       {
+        "path": "<ROOT>\\copilot\\session-state\\1b2c3d4e-0000-4000-8000-00000000abcf\\events.jsonl",
+        "id": "1b2c3d4e-0000-4000-8000-00000000abcf",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 71
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "no cwd anywhere"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "no cwd anywhere"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": null
+       }
+      ]
+     }
+    ],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     "<ROOT>\\copilot\\session-state\\abc\\events.jsonl",
+     "<ROOT>\\copilot\\session-state\\abc\\events.jsonl",
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "copilot/state",
+     "copilot/state",
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "launch": [
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "undefined"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1",
+      "--allow-all"
+     ],
+     [
+      "--session-id",
+      "sid-1",
+      "--plan"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1"
+     ],
+     [
+      "--session-id",
+      "sid-1",
+      "--allow-all"
+     ]
+    ],
+    "needsId": [
+     false,
+     false,
+     false,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "busy",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "idle"
+    ],
+    "notify": [
+     null,
+     "idle",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "idle"
+    ],
+    "matches": null,
+    "launchEnv": null
+   },
+   "antigravity": {
+    "info": {
+     "id": "antigravity",
+     "label": "Antigravity",
+     "binary": "agy",
+     "folderPrefix": "antigravity/",
+     "groupsByProject": false,
+     "hasLaunchMatcher": true,
+     "launchBinary": "<ROOT>/local/agy/bin/agy.exe",
+     "sessionsRoot": "<ROOT>\\agy\\brain",
+     "titleIndexPath": null
+    },
+    "available": true,
+    "folders": [
+     {
+      "key": "antigravity/brain",
+      "dir": "<ROOT>\\agy\\brain",
+      "project": null,
+      "folderMtime": 1796040000000.6,
+      "transcripts": [
+       {
+        "path": "<ROOT>\\agy\\brain\\11111111-aaaa-4bbb-8ccc-000000000001\\.system_generated\\logs\\transcript_full.jsonl",
+        "id": "11111111-aaaa-4bbb-8ccc-000000000001",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 3437
+        },
+        "row": {
+         "sessionId": "11111111-aaaa-4bbb-8ccc-000000000001",
+         "folder": "antigravity/brain",
+         "projectPath": "C:\\demo",
+         "runtime": "antigravity",
+         "sessionFile": "<ROOT>\\agy\\brain\\11111111-aaaa-4bbb-8ccc-000000000001\\.system_generated\\logs\\transcript_full.jsonl",
+         "summary": "Read server.js and check it.",
+         "firstPrompt": "Read server.js and check it.",
+         "created": "2026-12-14T19:05:36Z",
+         "modified": "2026-12-14T19:10:00.123Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 4,
+         "textContent": "Read server.js and check it.\nI will read [server.js](file:///C:/demo/server.js) first.\nplain follow-up\nAll good.",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": "Check server.js"
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-14T19:05:36Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "Read server.js and check it."
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-14T19:05:36Z",
+          "message": {
+           "role": "assistant",
+           "model": "gemini-4-hydrogen-high",
+           "content": [
+            {
+             "type": "thinking",
+             "thinking": "plan it"
+            },
+            {
+             "type": "text",
+             "text": "I will read `C:\\demo\\server.js` first."
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-1-1",
+             "name": "Read",
+             "input": {
+              "file_path": "C:\\demo\\server.js"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-1-2",
+             "name": "LS",
+             "input": {
+              "path": "C:\\demo"
+             }
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-14T19:05:39Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "agy-1-1",
+             "content": "Showing lines 1-2 of 2\n1: const http = 1;",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-14T19:05:39Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "agy-1-2",
+             "content": "no such dir",
+             "is_error": true
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-14T19:05:40Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "agy-4-3",
+             "name": "Bash",
+             "input": {
+              "command": "node --check server.js",
+              "description": "Syntax check",
+              "cwd": "C:\\demo"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-4-4",
+             "name": "Bash",
+             "input": {
+              "command": "echo hi"
+             }
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-14T19:05:42Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "agy-4-3",
+             "content": "Command exited with code 1.\n\nSyntaxError",
+             "is_error": true
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-14T19:05:42Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "agy-4-4",
+             "content": "Command exited with code 0\nhi",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-14T19:05:43Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "agy-7-5",
+             "name": "Edit",
+             "input": {
+              "file_path": "C:\\demo\\server.js",
+              "old_string": "a",
+              "new_string": "b"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-7-6",
+             "name": "Edit",
+             "input": {
+              "file_path": "C:\\demo\\x.js",
+              "old_string": "c",
+              "new_string": "d"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-7-7",
+             "name": "Write",
+             "input": {
+              "file_path": "C:\\demo\\new.js",
+              "content": "new"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-7-8",
+             "name": "Grep",
+             "input": {
+              "pattern": "http",
+              "path": "C:\\demo"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-7-9",
+             "name": "WebSearch",
+             "input": {
+              "query": "node http"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-7-10",
+             "name": "WebFetch",
+             "input": {
+              "url": "https://example.invalid"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-7-11",
+             "name": "TodoWrite",
+             "input": {
+              "todos": [
+               {
+                "content": "one",
+                "status": "completed"
+               },
+               {
+                "content": "two",
+                "status": "in_progress"
+               },
+               {
+                "content": "",
+                "status": "pending"
+               },
+               {
+                "content": "",
+                "status": "pending"
+               }
+              ]
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-7-12",
+             "name": "custom_tool",
+             "input": {
+              "anything": 1
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-7-13",
+             "name": "Read",
+             "input": {}
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-14T19:05:49Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "tool_result",
+             "tool_use_id": "agy-7-5",
+             "content": "edited",
+             "is_error": false
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-14T19:05:50Z",
+          "message": {
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "⚠ rate limited"
+            }
+           ]
+          }
+         },
+         {
+          "type": "user",
+          "timestamp": "2026-12-14T19:06:00Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "plain follow-up"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-14T19:06:01Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "text",
+             "text": "All good."
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "Read server.js and check it."
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "I will read `C:\\demo\\server.js` first."
+           },
+           {
+            "t": "tool",
+            "id": "agy-1-1",
+            "name": "Read",
+            "input": {
+             "file_path": "C:\\demo\\server.js"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-1-2",
+            "name": "LS",
+            "input": {
+             "path": "C:\\demo"
+            }
+           }
+          ],
+          "model": "gemini-4-hydrogen-high",
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "agy-1-1",
+            "v": "Showing lines 1-2 of 2\n1: const http = 1;",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "agy-1-2",
+            "v": "no such dir",
+            "err": true
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "agy-4-3",
+            "name": "Bash",
+            "input": {
+             "command": "node --check server.js",
+             "description": "Syntax check",
+             "cwd": "C:\\demo"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-4-4",
+            "name": "Bash",
+            "input": {
+             "command": "echo hi"
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "agy-4-3",
+            "v": "Command exited with code 1.\n\nSyntaxError",
+            "err": true
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "agy-4-4",
+            "v": "Command exited with code 0\nhi",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "agy-7-5",
+            "name": "Edit",
+            "input": {
+             "file_path": "C:\\demo\\server.js",
+             "old_string": "a",
+             "new_string": "b"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-7-6",
+            "name": "Edit",
+            "input": {
+             "file_path": "C:\\demo\\x.js",
+             "old_string": "c",
+             "new_string": "d"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-7-7",
+            "name": "Write",
+            "input": {
+             "file_path": "C:\\demo\\new.js",
+             "content": "new"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-7-8",
+            "name": "Grep",
+            "input": {
+             "pattern": "http",
+             "path": "C:\\demo"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-7-9",
+            "name": "WebSearch",
+            "input": {
+             "query": "node http"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-7-10",
+            "name": "WebFetch",
+            "input": {
+             "url": "https://example.invalid"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-7-11",
+            "name": "TodoWrite",
+            "input": {
+             "todos": [
+              {
+               "content": "one",
+               "status": "completed"
+              },
+              {
+               "content": "two",
+               "status": "in_progress"
+              },
+              {
+               "content": "",
+               "status": "pending"
+              },
+              {
+               "content": "",
+               "status": "pending"
+              }
+             ]
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-7-12",
+            "name": "custom_tool",
+            "input": {
+             "anything": 1
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-7-13",
+            "name": "Read",
+            "input": {}
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "result",
+            "id": "agy-7-5",
+            "v": "edited",
+            "err": false
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "⚠ rate limited"
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         },
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "plain follow-up"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "text",
+            "v": "All good."
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": {
+         "sessionId": "11111111-aaaa-4bbb-8ccc-000000000001",
+         "cwd": "C:\\demo",
+         "createdAt": 1797275136000,
+         "updatedAt": 1797275400123
+        }
+       },
+       {
+        "path": "<ROOT>\\agy\\brain\\11111111-aaaa-4bbb-8ccc-000000000002\\.system_generated\\logs\\transcript.jsonl",
+        "id": "11111111-aaaa-4bbb-8ccc-000000000002",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 479
+        },
+        "row": {
+         "sessionId": "11111111-aaaa-4bbb-8ccc-000000000002",
+         "folder": "antigravity/brain",
+         "projectPath": "C:\\work\\compact",
+         "runtime": "antigravity",
+         "sessionFile": "<ROOT>\\agy\\brain\\11111111-aaaa-4bbb-8ccc-000000000002\\.system_generated\\logs\\transcript.jsonl",
+         "summary": "compact one",
+         "firstPrompt": "compact one",
+         "created": "2026-12-15T08:00:00Z",
+         "modified": "2026-11-30T12:00:00.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 1,
+         "textContent": "compact one",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-15T08:00:00Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "compact one"
+            }
+           ]
+          }
+         },
+         {
+          "type": "assistant",
+          "timestamp": "2026-12-15T08:00:01Z",
+          "message": {
+           "role": "assistant",
+           "model": null,
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "agy-1-1",
+             "name": "Bash",
+             "input": {
+              "command": "cd"
+             }
+            },
+            {
+             "type": "tool_use",
+             "id": "agy-1-2",
+             "name": "Bash",
+             "input": {
+              "command": "dir",
+              "cwd": "C:\\work\\compact"
+             }
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "compact one"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         },
+         {
+          "k": "assistant",
+          "parts": [
+           {
+            "t": "tool",
+            "id": "agy-1-1",
+            "name": "Bash",
+            "input": {
+             "command": "cd"
+            }
+           },
+           {
+            "t": "tool",
+            "id": "agy-1-2",
+            "name": "Bash",
+            "input": {
+             "command": "dir",
+             "cwd": "C:\\work\\compact"
+            }
+           }
+          ],
+          "model": null,
+          "effort": null,
+          "ctx": 0
+         }
+        ],
+        "signals": {
+         "sessionId": "11111111-aaaa-4bbb-8ccc-000000000002",
+         "cwd": null,
+         "createdAt": 1797321600000,
+         "updatedAt": 1796040000000.6
+        }
+       },
+       {
+        "path": "<ROOT>\\agy\\brain\\11111111-aaaa-4bbb-8ccc-000000000003\\.system_generated\\logs\\transcript_full.jsonl",
+        "id": "11111111-aaaa-4bbb-8ccc-000000000003",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 118
+        },
+        "row": null,
+        "viewer": [
+         {
+          "type": "user",
+          "timestamp": "2026-12-15T09:00:00Z",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "sub"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "sub"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "11111111-aaaa-4bbb-8ccc-000000000003",
+         "cwd": "C:\\demo",
+         "createdAt": 1797325200000,
+         "updatedAt": 1796040000000.6
+        }
+       },
+       {
+        "path": "<ROOT>\\agy\\brain\\11111111-aaaa-4bbb-8ccc-000000000005\\.system_generated\\logs\\transcript_full.jsonl",
+        "id": "11111111-aaaa-4bbb-8ccc-000000000005",
+        "stat": {
+         "mtimeMs": 1796040000000.6,
+         "size": 65
+        },
+        "row": {
+         "sessionId": "11111111-aaaa-4bbb-8ccc-000000000005",
+         "folder": "antigravity/brain",
+         "projectPath": "C:\\work\\from-cache",
+         "runtime": "antigravity",
+         "sessionFile": "<ROOT>\\agy\\brain\\11111111-aaaa-4bbb-8ccc-000000000005\\.system_generated\\logs\\transcript_full.jsonl",
+         "summary": "no wrapper text",
+         "firstPrompt": "no wrapper text",
+         "created": "<BIRTH>",
+         "modified": "2026-11-30T12:00:00.000Z",
+         "fileMtime": "2026-11-30T12:00:00.001Z",
+         "messageCount": 1,
+         "textContent": "no wrapper text",
+         "slug": null,
+         "customTitle": null,
+         "aiTitle": null
+        },
+        "viewer": [
+         {
+          "type": "user",
+          "message": {
+           "role": "user",
+           "content": [
+            {
+             "type": "text",
+             "text": "no wrapper text"
+            }
+           ]
+          }
+         }
+        ],
+        "records": [
+         {
+          "k": "user",
+          "parts": [
+           {
+            "t": "text",
+            "v": "no wrapper text"
+           }
+          ],
+          "mode": null,
+          "uuid": null
+         }
+        ],
+        "signals": {
+         "sessionId": "11111111-aaaa-4bbb-8ccc-000000000005",
+         "cwd": "C:\\work\\from-cache",
+         "createdAt": null,
+         "updatedAt": 1796040000000.6
+        }
+       }
+      ]
+     }
+    ],
+    "titles": null,
+    "models": [],
+    "transcriptPath": [
+     "C:\\x\\file.jsonl",
+     null,
+     null,
+     null
+    ],
+    "watch": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "antigravity/brain",
+     "antigravity/brain",
+     null,
+     null
+    ],
+    "launch": [
+     [],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [],
+     [
+      "--conversation",
+      "undefined"
+     ],
+     [],
+     [
+      "--conversation",
+      "sid-1",
+      "--dangerously-skip-permissions"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--mode",
+      "plan"
+     ],
+     [
+      "--mode",
+      "accept-edits"
+     ],
+     [
+      "--mode",
+      "auto"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--effort",
+      "high"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [],
+     [],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [],
+     [
+      "--conversation",
+      "sid-1"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--model",
+      "gemini-4",
+      "--effort",
+      "none"
+     ],
+     [
+      "--mode",
+      "auto"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--effort",
+      "max"
+     ],
+     [
+      "--conversation",
+      "sid-1",
+      "--dangerously-skip-permissions"
+     ]
+    ],
+    "needsId": [
+     true,
+     false,
+     true,
+     false
+    ],
+    "titleState": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "notify": [
+     null,
+     "idle",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "attention",
+     "idle",
+     "idle",
+     "idle",
+     "idle"
+    ],
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     true,
+     false
+    ],
+    "launchEnv": null
+   }
+  }
+ }
+}

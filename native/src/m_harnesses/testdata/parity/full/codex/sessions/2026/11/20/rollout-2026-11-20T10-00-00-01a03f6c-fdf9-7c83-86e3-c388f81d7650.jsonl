@@ -1,0 +1,21 @@
+{"timestamp":"2026-11-20T10:00:00.000Z","type":"session_meta","payload":{"session_id":"lineage","id":"lineage","cwd":"C:\\work\\codex-app","cli_version":"0.149.1","originator":"codex_cli_rs","timestamp":"2026-11-20T10:00:00.000Z"}}
+{"timestamp":"2026-11-20T10:00:00.100Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
+{"timestamp":"2026-11-20T10:00:01.000Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<permissions instructions>…"}]}}
+{"timestamp":"2026-11-20T10:00:01.100Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n  <cwd>C:\\work\\codex-app</cwd>\n</environment_context>"}]}}
+{"timestamp":"2026-11-20T10:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 edge cases please"},{"type":"input_image","image_url":"data:x"}]}}
+{"timestamp":"2026-11-20T10:00:02.500Z","type":"event_msg","payload":{"type":"user_message","message":"Refactor the payment module so that every currency conversion goes through one helper, then add tests for rounding 😀 edge cases please"}}
+{"timestamp":"2026-11-20T10:00:03.000Z","type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"Looking at "},{"type":"summary_text","text":"payments.rs"}],"encrypted_content":"zzz"}}
+{"timestamp":"2026-11-20T10:00:03.500Z","type":"response_item","payload":{"type":"reasoning","summary":[],"encrypted_content":"zzz"}}
+{"timestamp":"2026-11-20T10:00:04.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"rg\",\"convert\"]}","call_id":"call_1"}}
+{"timestamp":"2026-11-20T10:00:05.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"src/payments.rs:12: fn convert()"}}
+{"timestamp":"2026-11-20T10:00:06.000Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** End Patch","call_id":"call_2","status":"completed"}}
+{"timestamp":"2026-11-20T10:00:07.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_2","output":[{"type":"output_text","text":"Done!"},{"type":"other"}]}}
+{"timestamp":"2026-11-20T10:00:07.500Z","type":"response_item","payload":{"type":"function_call","arguments":{"raw":true},"id":"fc_9"}}
+{"timestamp":"2026-11-20T10:00:07.600Z","type":"response_item","payload":{"type":"function_call_output","id":"fc_9","output":{"content":"not text"}}}
+{"timestamp":"2026-11-20T10:00:07.700Z","type":"response_item","payload":{"type":"message","ro
+{"timestamp":"2026-11-20T10:00:08.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Moved all conversions into money::convert."}]}}
+{"timestamp":"2026-11-20T10:00:08.500Z","type":"event_msg","payload":{"type":"agent_message","message":"Moved all conversions into money::convert."}}
+{"timestamp":"2026-11-20T10:00:09.000Z","type":"response_item","payload":{"type":"message","role":"user","content":"thanks — résumé ✓"}}
+{"timestamp":"2026-11-20T10:00:09.500Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":""}]}}
+{"timestamp":"2026-11-20T10:05:00.000Z","type":"turn_context","payload":{"cwd":"C:\\work\\codex-app","model":"gpt-5"}}
+{"timestamp":"2026-11-20T10:06:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<turn_aborted>\n</turn_aborted>"}]}}

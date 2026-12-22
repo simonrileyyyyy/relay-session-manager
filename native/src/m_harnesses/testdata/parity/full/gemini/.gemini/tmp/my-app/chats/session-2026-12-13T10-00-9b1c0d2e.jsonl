@@ -1,0 +1,17 @@
+{"sessionId":"9b1c0d2e-1111-4222-8333-444455556666","projectHash":"e3b0","startTime":"2026-12-13T10:00:00.000Z","lastUpdated":"2026-12-13T10:00:00.000Z"}
+{"id":"m1","timestamp":"2026-12-13T10:01:00.000Z","type":"user","content":[{"text":"Fix the login bug"}]}
+{"id":"m2","timestamp":"2026-12-13T10:02:00.000Z","type":"gemini","content":"Looking…","model":"gemini-2.5-pro"}
+{"id":"m2","timestamp":"2026-12-13T10:02:00.000Z","type":"gemini","content":"Patched auth.ts.","model":"gemini-2.5-pro","thoughts":[{"subject":"Plan","description":"read auth.ts"},{"subject":"","description":"second"},{}],"toolCalls":[{"id":"tc-1","name":"read_file","displayName":"ReadFile","args":{"file_path":"auth.ts"},"status":"success","result":[{"functionResponse":{"id":"tc-1","name":"read_file","response":{"output":"export const x = 1"}}}]},{"id":"tc-2","name":"run_shell","args":{"command":"npm test"},"status":"error","result":[{"functionResponse":{"response":{"error":"exit 1"}}}]},{"id":"tc-3","name":"write_file","status":"cancelled","resultDisplay":"User cancelled"},{"id":"tc-4","name":"glob","status":"success","result":[{"functionResponse":{"response":{"files":["a","b"]}}},{"text":"more"}]},{"id":"tc-5","name":"pending_tool","status":"executing"}]}
+{"id":"m3","timestamp":"2026-12-13T10:03:00.000Z","type":"user","content":"Also add tests"}
+{"id":"m4","timestamp":"2026-12-13T10:04:00.000Z","type":"gemini","content":"Added tests."}
+{"$rewindTo":"m3"}
+{"$set":{"lastUpdated":"2026-12-13T10:05:00.000Z","summary":"Fix login bug"}}
+{"$patch":{"updates":[{"id":"m2","toolCalls":[{"id":"tc-1","result":[{"text":"masked-output"}]},{"id":"tc-9","name":"late","status":"success","result":"plain string"}]},{"id":"nope","content":"x"}]}}
+{"id":"m5","timestamp":"2026-12-13T10:06:00.000Z","type":"info","content":"switched model"}
+{"id":"m6","timestamp":"2026-12-13T10:07:00.000Z","type":"error","content":"Quota exceeded"}
+{"id":"m7","timestamp":"2026-12-13T10:08:00.000Z","type":"user","content":"shown text","displayContent":[{"text":"what I typed"}]}
+{"id":"m8","timestamp":"2026-12-13T10:09:00.000Z","type":"gemini","content":[{"text":"part one "},"part two"]}
+{"id":"m9","timestamp":"2026-12-13T10:10:00.000Z","type":"user","content":"to be removed"}
+{"id":"m10","timestamp":"2026-12-13T10:11:00.000Z","type":"gemini","content":"reordered first"}
+{"$patch":{"removeIds":["m9"],"orderIds":["m10","m1"]}}
+broken {
