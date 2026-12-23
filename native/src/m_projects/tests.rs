@@ -146,7 +146,7 @@ fn create_update_delete_project() {
     assert_eq!(call("update-project", vec![json!(id), json!({ "snoozedUntil": 5 })])["error"], "Wake time must be an ISO date");
     let r = call("update-project", vec![json!(id), json!({ "status": "done" })]);
     assert_eq!(r["project"]["snoozedUntil"], Value::Null, "done ends the snooze");
-    assert_eq!(call("update-project", vec![json!(id), json!({ "defaultCwd": "C:\\" })])["error"], "Folder must be the project folder, an attached folder, or inside one of them");
+    assert_eq!(call("update-project", vec![json!(id), json!({ "defaultCwd": if cfg!(windows) { "C:\\" } else { "/" } })])["error"], "Folder must be the project folder, an attached folder, or inside one of them");
 
     let r = call("delete-project", vec![json!(id)]);
     assert_eq!(r, json!({ "ok": true, "root": root }));
@@ -337,7 +337,7 @@ fn plan_files() {
     let plans = setup().join("plans");
     std::fs::create_dir_all(&plans).unwrap();
     std::fs::write(plans.join("my-plan.md"), "# Plan\n\nDo things\n").unwrap();
-    let a = call("adopt-plan", vec![json!(id), json!("..\\..\\my-plan.md"), Value::Null]);
+    let a = call("adopt-plan", vec![json!(id), json!(if cfg!(windows) { "..\\..\\my-plan.md" } else { "../../my-plan.md" }), Value::Null]);
     assert_eq!(a["planPath"], node::join(&root, "plan.md"));
     assert_eq!(call("adopt-plan", vec![json!(id), json!("my-plan.md"), Value::Null]), json!({ "error": "plan.md already has content", "exists": true }));
     assert_eq!(call("adopt-plan", vec![json!(id), json!("my-plan.md"), json!({ "replace": true })])["ok"], true);

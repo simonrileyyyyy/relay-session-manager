@@ -3,12 +3,13 @@
 use super::{backend::ask, theme};
 use gpui::prelude::*;
 use gpui::*;
-use std::{cell::{Cell, RefCell}, path::Path, rc::Rc, sync::Arc, time::Duration};
+use std::{cell::{Cell, RefCell}, path::Path, rc::Rc, sync::{Arc, atomic::{AtomicU32, Ordering::Relaxed}}, time::Duration};
 
 fn ext(p: &str) -> String { Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() }
 pub fn is_sound(p: &str) -> bool { matches!(ext(p).as_str(), "mp3" | "wav" | "flac" | "ogg" | "oga" | "opus" | "m4a" | "aac" | "wma") }
 pub fn is_video(p: &str) -> bool { matches!(ext(p).as_str(), "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "wmv") }
-pub fn plays(p: &str) -> bool { is_sound(p) || is_video(p) }
+/// Whether Relay plays it itself. Elsewhere its own app does.
+pub fn plays(p: &str) -> bool { !cfg!(target_os = "linux") && (is_sound(p) || is_video(p)) }
 /// "0:07", "1:02:03"
 fn clock(s: f64) -> String {
     let s = s.max(0.) as u64;
@@ -35,6 +36,13 @@ pub struct Picture { w: u32, h: u32, bgra: Vec<u8> }
 #[derive(Clone, PartialEq)]
 enum At { Rest, Opening, Playing, Paused, Failed }
 
+/// How loud everything plays, 0 to 1. One for all, and kept.
+static VOLUME: once_cell::sync::Lazy<AtomicU32> = once_cell::sync::Lazy::new(|| AtomicU32::new((crate::m_db::get_setting("nativeVolume").as_f64().unwrap_or(1.) as f32).clamp(0., 1.).to_bits()));
+fn volume() -> f32 { f32::from_bits(VOLUME.load(Relaxed)) }
+/// The ear hears steps, not amounts: half way along sounds about half as loud.
+fn loudness(v: f32) -> f64 { (v * v) as f64 }
+const VOICE: f32 = 64.;
+
 /// It should be shown large.
 pub struct Grow;
 pub struct Player {
@@ -46,6 +54,11 @@ pub struct Player {
     at: At,
     pos: f64,
     muted: bool,
+    /// The volume bar is out: the pointer is on the speaker, or holds the bar. `turns` counts the times it went in or out.
+    voice: bool,
+    held: bool,
+    turns: usize,
+    voice_bar: Rc<Cell<Bounds<Pixels>>>,
     /// Shown over everything, as large as fits.
     pub big: bool,
     bar: Rc<Cell<Bounds<Pixels>>>,
@@ -71,13 +84,13 @@ impl Player {
             // closing can take a moment
             if let Some(e) = t.engine.take() { cx.background_spawn(async move { drop(e) }).detach(); }
         }).detach();
-        Self { path, video, info: Info::default(), engine: None, frame: None, at: At::Rest, pos: 0., muted: false, big: false, bar: Default::default() }
+        Self { path, video, info: Info::default(), engine: None, frame: None, at: At::Rest, pos: 0., muted: false, voice: false, held: false, turns: 0, voice_bar: Default::default(), big: false, bar: Default::default() }
     }
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         match self.at {
             At::Playing => self.pause(cx),
             At::Opening => {}
-            At::Paused => { self.alone(cx); if let Some(e) = &self.engine { if self.info.long > 0. && self.pos >= self.info.long - 0.05 { self.pos = 0.; e.seek(0.); } e.play(); } self.at = At::Playing; self.run(cx); }
+            At::Paused => { self.alone(cx); if let Some(e) = &self.engine { if self.info.long > 0. && self.pos >= self.info.long - 0.05 { self.pos = 0.; e.seek(0.); } e.volume(loudness(volume())); e.play(); } self.at = At::Playing; self.run(cx); }
             At::Rest | At::Failed => self.start(cx),
         }
         cx.notify();
@@ -102,7 +115,7 @@ impl Player {
         let job = cx.background_spawn(async move { engine::Engine::open(&p, video, muted, tx) });
         cx.spawn(async move |this, cx| {
             match job.await {
-                Ok(e) => { let _ = this.update(cx, |t, cx| { t.engine = Some(Arc::new(e)); if t.at == At::Opening { t.at = At::Playing; if let Some(e) = &t.engine { e.play(); } } t.run(cx); cx.notify(); }); }
+                Ok(e) => { let _ = this.update(cx, |t, cx| { t.engine = Some(Arc::new(e)); if t.at == At::Opening { t.at = At::Playing; if let Some(e) = &t.engine { e.volume(loudness(volume())); e.play(); } } t.run(cx); cx.notify(); }); }
                 Err(e) => { log::warn!("[player] {e}"); let _ = this.update(cx, |t, cx| { t.at = At::Failed; cx.notify(); }); return; }
             }
             // a picture is ready (or it failed)
@@ -157,12 +170,81 @@ impl Player {
         match &self.engine { Some(e) => e.seek(self.pos), None => return self.start(cx) }
         cx.notify();
     }
+    fn set_volume(&mut self, v: f32, cx: &mut Context<Self>) {
+        let v = v.clamp(0., 1.);
+        VOLUME.store(v.to_bits(), Relaxed);
+        if self.muted && v > 0. { self.muted = false; }
+        if let Some(e) = &self.engine { e.volume(loudness(v)); e.mute(self.muted); }
+        cx.notify();
+    }
+    fn save_volume(cx: &App) { ask(cx, "set-setting", vec![serde_json::json!("nativeVolume"), serde_json::json!(volume())]).detach(); }
+    fn voice_at(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        let b = self.voice_bar.get();
+        if b.size.width > px(0.) { self.set_volume((x - b.left()) / b.size.width, cx); }
+    }
+    fn let_go(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.held { return; }
+        self.held = false;
+        let b = self.voice_bar.get();
+        // the speaker is right beside the bar
+        if !(p.x > b.left() - px(8.) && p.x < b.right() + px(36.) && p.y > b.top() && p.y < b.bottom()) { self.show_voice(false, cx); }
+        Self::save_volume(cx);
+        cx.notify();
+    }
+    fn show_voice(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.voice == on { return; }
+        (self.voice, self.turns) = (on, self.turns + 1);
+        cx.notify();
+    }
+    /// The speaker, with the volume bar that comes out of it.
+    fn speaker(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let v = if self.muted { 0. } else { volume() };
+        let (at, held, me) = (self.voice_bar.clone(), self.held, cx.entity());
+        let bar = div().id("volume").relative().ml(px(6.)).w(px(VOICE)).h(px(28.)).flex().items_center().cursor_pointer()
+            .child(canvas(move |b, _, _| at.set(b), move |_, _, window, _| {
+                if !held { return; }
+                // held: it follows the pointer also beside the bar
+                let m = me.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| if phase == DispatchPhase::Capture { m.update(cx, |t, cx| if e.pressed_button == Some(MouseButton::Left) { t.voice_at(e.position.x, cx) } else { t.let_go(e.position, cx) }); cx.stop_propagation(); });
+                window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| if phase == DispatchPhase::Capture {
+                    me.update(cx, |t, cx| t.let_go(e.position, cx));
+                });
+            }).absolute().inset_0())
+            .child(div().relative().w_full().h(px(4.)).rounded(px(2.)).bg(theme::plate3()).child(div().h_full().rounded(px(2.)).w(relative(v)).bg(theme::paper()))
+                .child(div().absolute().top(px(-3.)).left(px((VOICE - 10.) * v)).size(px(10.)).rounded(px(5.)).bg(theme::paper())))
+            .on_mouse_down(MouseButton::Left, cx.listener(|t, e: &MouseDownEvent, _, cx| { cx.stop_propagation(); t.held = true; t.voice_at(e.position.x, cx); }))
+            // a click so quick that nothing was drawn in between
+            .on_mouse_up(MouseButton::Left, cx.listener(|t, e: &MouseUpEvent, _, cx| t.let_go(e.position, cx)));
+        let slot = div().flex_none().h(px(28.)).overflow_hidden();
+        let (open, full) = (self.voice, VOICE + 12.);
+        let slot = if self.turns == 0 { slot.w(px(0.)).into_any_element() } else {
+            slot.child(bar).with_animation(("voice", self.turns), Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()), move |d, t| { let k = if open { t } else { 1. - t }; d.w(px(full * k)).opacity(k) }).into_any_element()
+        };
+        div().id("speaker").flex_none().flex().items_center().child(slot)
+            .child(Self::button("mute", if v <= 0. { "mute" } else { "sound" }).on_click(cx.listener(|t, _, _, cx| {
+                cx.stop_propagation();
+                // turned all the way down: the click brings the sound back
+                if !t.muted && volume() <= 0. { t.set_volume(0.5, cx); return Self::save_volume(cx); }
+                t.muted = !t.muted;
+                if let Some(e) = &t.engine { e.mute(t.muted); }
+                cx.notify();
+            })))
+            .on_hover(cx.listener(|t, on: &bool, _, cx| if *on || !t.held { t.show_voice(*on, cx); }))
+            .on_scroll_wheel(cx.listener(|t, e: &ScrollWheelEvent, _, cx| {
+                let y = f32::from(e.delta.pixel_delta(px(20.)).y);
+                if y == 0. { return; }
+                cx.stop_propagation();
+                t.set_volume(((if t.muted { 0. } else { volume() }) * 20.).round() / 20. + 0.05 * y.signum(), cx);
+                Self::save_volume(cx);
+            }))
+    }
     fn button(id: &'static str, icon: &'static str) -> Stateful<Div> {
         div().id(id).flex_none().size(px(28.)).flex().items_center().justify_center().rounded(px(4.)).cursor_pointer().hover(|s| s.bg(theme::plate3())).child(svg().path(format!("ui/{icon}.svg")).size(px(16.)).text_color(theme::t2()))
     }
     fn controls(&self, name: Option<String>, cx: &mut Context<Self>) -> Div {
         let part = if self.info.long > 0. { (self.pos / self.info.long).clamp(0., 1.) as f32 } else { 0. };
         let bar = self.bar.clone();
+        let narrow = self.bar.get().size.width < px(280.);
         let playing = matches!(self.at, At::Playing | At::Opening);
         let time = if self.at == At::Failed { "Can't be played here".to_string() } else if self.info.long > 0. { format!("{} / {}", clock(self.pos), clock(self.info.long)) } else { clock(self.pos) };
         let track = div().id("bar").relative().w_full().h(px(14.)).flex().items_center().cursor_pointer()
@@ -174,8 +256,8 @@ impl Player {
             .child(Self::button("play", if playing { "pause" } else { "play" }).on_click(cx.listener(|t, _, _, cx| { cx.stop_propagation(); t.toggle(cx); })))
             .children(name.map(|n| div().min_w_0().truncate().pl(px(4.)).text_size(px(15.)).text_color(theme::t1()).child(n)))
             .child(div().flex_1())
-            .child(div().flex_none().px(px(4.)).text_size(px(13.)).text_color(theme::t3()).child(time))
-            .child(Self::button("mute", if self.muted { "mute" } else { "sound" }).on_click(cx.listener(|t, _, _, cx| { cx.stop_propagation(); t.muted = !t.muted; if let Some(e) = &t.engine { e.mute(t.muted); } cx.notify(); })))
+            .children((!(self.voice && narrow)).then(|| div().flex_none().px(px(4.)).text_size(px(13.)).text_color(theme::t3()).child(time)))
+            .child(self.speaker(cx))
             .child(if self.at == At::Failed || self.big || !self.video { Self::button("out", "open").on_click(cx.listener(|t, _, _, cx| { cx.stop_propagation(); t.pause(cx); ask(cx, "rl-open-file", vec![serde_json::json!(t.path)]).detach(); })) }
                 else { Self::button("grow", "grow").on_click(cx.listener(|_, _, _, cx| { cx.stop_propagation(); cx.emit(Grow); })) }))
     }
@@ -328,6 +410,7 @@ mod engine {
         }
         pub fn play(&self) { self.s.ended.store(false, SeqCst); let _ = self.mp.Play(); }
         pub fn pause(&self) { let _ = self.mp.Pause(); }
+        pub fn volume(&self, v: f64) { let _ = self.mp.SetVolume(v); }
         pub fn mute(&self, on: bool) { let _ = self.mp.SetIsMuted(on); }
         pub fn seek(&self, to: f64) { self.s.ended.store(false, SeqCst); let _ = self.mp.PlaybackSession().and_then(|p| p.SetPosition(TimeSpan { Duration: (to * 1e7) as i64 })); }
         pub fn failed(&self) -> bool { self.s.failed.load(SeqCst) }
@@ -341,8 +424,11 @@ mod engine {
     }
     impl Drop for Engine { fn drop(&mut self) { let _ = self.mp.Close(); } }
 }
-/// Elsewhere they open in another app.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "player_mac.rs"]
+mod engine;
+/// On Linux they open in another app.
+#[cfg(not(any(windows, target_os = "macos")))]
 mod engine {
     use super::{Info, Picture};
     pub fn info(_: &str, _: bool) -> Info { Info::default() }
@@ -352,6 +438,7 @@ mod engine {
         pub fn play(&self) {}
         pub fn pause(&self) {}
         pub fn mute(&self, _: bool) {}
+        pub fn volume(&self, _: f64) {}
         pub fn seek(&self, _: f64) {}
         pub fn failed(&self) -> bool { false }
         pub fn picture(&self) -> Option<Picture> { None }
@@ -365,7 +452,7 @@ mod tests {
     use core::prelude::v1::test; // gpui has a macro of the same name
     #[test]
     fn what_plays_and_how_large() {
-        assert!(is_video("C:\\a b\\Clip.MP4") && is_sound("x/y.mp3") && !plays("a.pdf") && !plays("mp4"));
+        assert!(is_video("C:\\a b\\Clip.MP4") && is_sound("x/y.mp3") && plays("a.mp4") != cfg!(target_os = "linux") && !plays("a.pdf") && !plays("mp4"));
         assert_eq!((clock(7.9), clock(3723.), clock(-1.)), ("0:07".into(), "1:02:03".into(), "0:00".into()));
         assert_eq!(fit(1080., 1920., 720., 420., false), (236.25, 420.));
         assert_eq!(fit(100., 50., 720., 420., false), (100., 50.));

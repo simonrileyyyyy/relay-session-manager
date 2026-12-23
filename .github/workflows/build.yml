@@ -1,218 +1,104 @@
 name: Build
 
-# Relay is a Rust (Tauri) app: rust/ is the app, public/ its interface.
-# Run it from the Actions tab ("Run workflow"), choosing which installers to build.
-# Since 0.3.0 the Windows app is the one in native/, which is built and released by hand; this
-# workflow makes the 0.2 app, still used on Mac and Linux.
-# The release keeps electron-builder's file names and latest*.yml feeds, so older Relay
-# versions (Electron) update straight to it, and Relay's own updater reads the same feeds.
+# Relay is a Rust app: native/ is all of it. This makes the Mac and Linux files (Actions tab, "Run workflow");
+# the Windows installer is made by hand, see the README.
+# The files keep their names and the latest*.yml feeds their format, so every older Relay updates to them.
 on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: Installers to build
+        description: What to build
         type: choice
-        options: [mac, win, linux, all]
+        options: [all, mac, linux, win]
         default: all
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.m.outputs.matrix }}
-    steps:
-      - id: m
-        env:
-          WANT: ${{ github.event.inputs.platforms || 'all' }}
-        run: |
-          arm='{"os":"macos-15","platform":"mac","arch":"arm64","target":"aarch64-apple-darwin"}'
-          x64='{"os":"macos-15","platform":"mac","arch":"x64","target":"x86_64-apple-darwin"}'
-          win='{"os":"windows-2022","platform":"win","arch":"x64","target":"x86_64-pc-windows-msvc"}'
-          lx='{"os":"ubuntu-22.04","platform":"linux","arch":"x64","target":"x86_64-unknown-linux-gnu"}'
-          case "$WANT" in
-            mac)   m="[$arm,$x64]" ;;
-            win)   m="[$win]" ;;
-            linux) m="[$lx]" ;;
-            *)     m="[$arm,$x64,$win,$lx]" ;;
-          esac
-          echo "matrix={\"include\":$m}" >> "$GITHUB_OUTPUT"
-
-  build:
-    needs: plan
+  # starts the app, clicks through it and keeps the pictures
+  try:
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: native, shell: bash } }
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      # The interface needs xterm/morphdom from node_modules and the editor/preview bundles.
-      - name: Interface files
-        run: |
-          npm ci --ignore-scripts
-          npm run bundle
-
-      - name: Linux build tools
-        if: matrix.platform == 'linux'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux tools
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev build-essential file
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
+          sudo apt-get install -y build-essential pkg-config cmake clang libssl-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libx11-xcb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev xvfb imagemagick mesa-vulkan-drivers libvulkan1 openbox picom dbus-x11
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-          key: ${{ matrix.target }}
-
-      # Written on Windows: on other systems a failing test is reported but doesn't stop the build.
-      - name: Test
-        if: matrix.arch != 'x64' || matrix.platform != 'mac'
-        continue-on-error: ${{ matrix.platform != 'win' }}
-        working-directory: rust
-        shell: bash
-        run: cargo test --target ${{ matrix.target }} -- --test-threads=1
-
+        with: { workspaces: native, key: try, cache-on-failure: true }
       - name: Build
-        working-directory: rust
-        shell: bash
+        run: cargo build --features testing
+      - name: Click through it
         run: |
-          case "${{ matrix.platform }}" in
-            win)   B=nsis ;;
-            mac)   B=app,dmg ;;
-            linux) B=appimage ;;
-          esac
-          # build.rs fills frontend/; the CLI only checks that the folder exists before compiling
-          mkdir -p frontend
-          npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --bundles $B
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1600x1000x24" bash -c "openbox & sleep 1; picom --backend xrender & sleep 1; node installer/smoke.mjs target/debug/relay-native smoke"
+          else node installer/smoke.mjs target/debug/relay-native smoke; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "smoke-${{ matrix.os }}", path: native/smoke, if-no-files-found: ignore }
+      - name: Tests
+        if: always()
+        run: cargo test -- --test-threads=1
 
-      - name: Collect files
-        shell: bash
-        run: |
-          V=$(node -p "require('./rust/tauri.conf.json').version")
-          B=rust/target/${{ matrix.target }}/release/bundle
-          mkdir -p dist
-          case "${{ matrix.platform }}" in
-            win)
-              cp "$(ls $B/nsis/*.exe | head -1)" "dist/Relay-Windows-Setup-$V.exe" ;;
-            mac)
-              APP="$(ls -d $B/macos/*.app | head -1)"
-              ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/Relay-Mac-${{ matrix.arch }}-$V.zip"
-              cp "$(ls $B/dmg/*.dmg | head -1)" "dist/Relay-Mac-${{ matrix.arch }}-$V.dmg" ;;
-            linux)
-              cp "$(ls $B/appimage/*.AppImage | head -1)" "dist/Relay-Linux-$V.AppImage"
-              chmod +x dist/*.AppImage ;;
-          esac
-          ls -la dist
-
-      # Start the built app on the runner and take a screenshot, so we know it really opens
-      # before anyone downloads it.
-      - name: Smoke test (Mac)
-        if: matrix.platform == 'mac' && matrix.arch == 'arm64'
-        shell: bash
-        run: |
-          set +e
-          mkdir -p smoke
-          APP="$(ls -d rust/target/${{ matrix.target }}/release/bundle/macos/*.app | head -1)"
-          echo "app: $APP" | tee smoke/report.txt
-          codesign -dv --verbose=2 "$APP" >> smoke/report.txt 2>&1
-          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
-          export RELAY_RUST_DATA_DIR="$RUNNER_TEMP/relay-data" RELAY_DATA_DIR="$RUNNER_TEMP/none"
-          "$BIN" > smoke/stdout.log 2>&1 &
-          PID=$!
-          sleep 30
-          if kill -0 $PID 2>/dev/null; then echo "running after 30s: yes" | tee -a smoke/report.txt; else wait $PID; echo "APP EXITED with code $?" | tee -a smoke/report.txt; fi
-          screencapture -x smoke/screen.png
-          cp -R "$RUNNER_TEMP/relay-data/logs" smoke/logs 2>/dev/null
-          kill $PID 2>/dev/null
-          exit 0
-
-      - name: Smoke test (Windows)
-        if: matrix.platform == 'win'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force smoke | Out-Null
-          $env:RELAY_RUST_DATA_DIR = "$env:RUNNER_TEMP\relay-data"; $env:RELAY_DATA_DIR = "$env:RUNNER_TEMP\none"
-          $exe = Get-ChildItem "rust/target/${{ matrix.target }}/release/*.exe" | Where-Object { $_.Name -like 'Relay*' } | Select-Object -First 1
-          $p = Start-Process $exe.FullName -PassThru
-          Start-Sleep 25
-          if ($p.HasExited) { "APP EXITED with code $($p.ExitCode)" | Tee-Object smoke/report.txt } else { "running after 25s: yes" | Tee-Object smoke/report.txt; Stop-Process -Id $p.Id -Force }
-          Copy-Item -Recurse "$env:RUNNER_TEMP\relay-data\logs" smoke/logs -ErrorAction SilentlyContinue
-
-      - name: Upload smoke test
-        if: always() && (matrix.platform == 'win' || (matrix.platform == 'mac' && matrix.arch == 'arm64'))
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-${{ matrix.platform }}
-          path: smoke/
-          if-no-files-found: ignore
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ matrix.platform }}-${{ matrix.arch }}
-          path: dist/*
-          if-no-files-found: error
-
-  publish:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+  files:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, targets: "aarch64-apple-darwin x86_64-apple-darwin", name: mac }
+          - { os: ubuntu-22.04, targets: x86_64-unknown-linux-gnu, name: linux }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: native, shell: bash } }
+    env: { MACOSX_DEPLOYMENT_TARGET: "11.0" }
     steps:
       - uses: actions/checkout@v4
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist
-          pattern: dist-*
-          merge-multiple: true
-
-      # The update feeds, in electron-builder's latest*.yml format (sha512 in base64).
-      - name: Write update feeds
-        run: node scripts/write-feeds.js dist "${GITHUB_REF_NAME#v}"
-
-      - name: Write the download table
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}" }
+      - name: Linux tools
+        if: runner.os == 'Linux'
         run: |
-          V="${GITHUB_REF_NAME#v}"; U="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
-          {
-            echo "## Download"
-            echo
-            echo "| Your computer | File |"
-            echo "|---|---|"
-            echo "| **Windows** | [Relay-Windows-Setup-$V.exe]($U/Relay-Windows-Setup-$V.exe) |"
-            echo "| **Mac with Apple chip** (M1, M2, M3, M4…) | [Relay-Mac-arm64-$V.dmg]($U/Relay-Mac-arm64-$V.dmg) |"
-            echo "| **Mac with Intel chip** | [Relay-Mac-x64-$V.dmg]($U/Relay-Mac-x64-$V.dmg) |"
-            echo "| **Linux** | [Relay-Linux-$V.AppImage]($U/Relay-Linux-$V.AppImage) |"
-            echo
-            echo "Not sure which Mac you have? Apple menu → About This Mac → \"Chip\". Relay updates itself after that; the other files below are what it uses for updates, you don't need them."
-          } > notes.md
-          cat notes.md
-
-      - name: Create or update draft release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config cmake clang libssl-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libx11-xcb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev file
+          curl -fsSL -o /tmp/linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x /tmp/linuxdeploy
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: native, key: "${{ matrix.name }}", cache-on-failure: true }
+      - run: for t in ${{ matrix.targets }}; do cargo build --release --target $t; done
+      - name: Pack
         run: |
-          if gh release view "${GITHUB_REF_NAME}" --json isDraft > release.json; then
-            if [ "$(jq -r .isDraft release.json)" != "true" ]; then
-              echo "Refusing to replace assets on a published release" >&2
-              exit 1
-            fi
-            gh release upload "${GITHUB_REF_NAME}" --clobber dist/*
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$RUNNER_OS" = Linux ]; then LINUXDEPLOY=/tmp/linuxdeploy bash installer/linux.sh target/${{ matrix.targets }}/release/relay-native $V dist
           else
-            gh release create "${GITHUB_REF_NAME}" \
-              --draft \
-              --title "${GITHUB_REF_NAME#v}" \
-              --notes-file notes.md \
-              dist/*
+            bash installer/mac.sh target/aarch64-apple-darwin/release/relay-native arm64 $V dist
+            bash installer/mac.sh target/x86_64-apple-darwin/release/relay-native x64 $V dist
+            rm -rf dist/stage
           fi
+          ls -la dist
+      - name: Start what was packed
+        run: |
+          mkdir -p start
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y xvfb imagemagick mesa-vulkan-drivers libvulkan1 >/dev/null
+            APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1600x1000x24" bash -c 'dist/Relay-Linux-*.AppImage > start/output.log 2>&1 & sleep 15; import -window Relay start/window.png; pgrep -f relay-native' 
+          else
+            # the way an update puts it in place, first the Intel one (it runs translated), then the other
+            for a in x64 arm64; do
+              mkdir -p up$a && ditto -x -k dist/Relay-Mac-$a-*.zip up$a && codesign --verify --deep --strict up$a/*.app
+              open -n "up$a/Relay Session Manager.app"; sleep 20
+              screencapture -x start/$a.png || true
+              pgrep -fl "up$a/Relay Session Manager.app/Contents/MacOS/Relay"; pkill -f "up$a/Relay" ; sleep 2
+            done
+          fi
+          cp ~/.relay-native/logs/main.log start/; grep "starting" start/main.log; ! grep "no window" start/main.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "start-${{ matrix.name }}", path: native/start, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: "dist-${{ matrix.name }}", path: native/dist/*, if-no-files-found: error }

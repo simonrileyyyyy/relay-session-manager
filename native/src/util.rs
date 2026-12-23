@@ -138,7 +138,7 @@ pub fn init_logging() {
     let dir = data_dir().join("logs");
     let _ = std::fs::create_dir_all(&dir);
     let file = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("main.log"));
-    let cfg = ConfigBuilder::new().set_time_offset_to_local().unwrap_or_else(|c| c).build();
+    let cfg = ConfigBuilder::new().add_filter_ignore_str("zbus").add_filter_ignore_str("tracing").set_time_offset_to_local().unwrap_or_else(|c| c).build();
     let mut loggers: Vec<Box<dyn SharedLogger>> = vec![TermLogger::new(LevelFilter::Info, cfg.clone(), TerminalMode::Mixed, ColorChoice::Auto)];
     if let Ok(f) = file {
         loggers.push(WriteLogger::new(LevelFilter::Info, cfg, f));

@@ -441,7 +441,7 @@ mod tests {
         titles.sort();
         assert_eq!(titles, vec!["Big plan", "b"]);
         assert!(l[0].0["modified"].as_str().unwrap().ends_with('Z'));
-        let r = read_plan(&d, &json!("..\\..\\a.md"));
+        let r = read_plan(&d, &json!(if cfg!(windows) { "..\\..\\a.md" } else { "../../a.md" }));
         assert_eq!(r["content"], "\n\n# Big plan \nbody");
         assert_eq!(r["filePath"], s(&d.join("a.md")));
         assert_eq!(read_plan(&d, &json!(null)), json!({ "content": "", "filePath": "" }));

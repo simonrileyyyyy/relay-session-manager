@@ -23,6 +23,25 @@ mod theme;
 
 use gpui::*;
 
+actions!(relay, [Quit, HideRelay, HideOthers]);
+/// The Mac has its menu at the top of the screen, and Cmd+Q belongs to it.
+fn menu(cx: &mut App) {
+    if !cfg!(target_os = "macos") { return; }
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &HideRelay, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None), KeyBinding::new("cmd-h", HideRelay, None), KeyBinding::new("alt-cmd-h", HideOthers, None)]);
+    cx.set_menus(vec![Menu::new("Relay").items([MenuItem::action("Hide Relay", HideRelay), MenuItem::action("Hide Others", HideOthers), MenuItem::separator(), MenuItem::action("Quit Relay", Quit)])]);
+}
+
+/// The number and the output file of a command Claude leaves running, from what its tool answers.
+pub fn shell_started(v: &str) -> Option<(&str, &str)> {
+    static SAID: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"^(?:Command|Monitor) [^\n]{0,160}?(?:background \(ID: |with ID: |\(task )([A-Za-z0-9_-]+)").unwrap());
+    let c = SAID.captures(v)?;
+    let file = v.split_once("Output is being written to: ").map(|x| x.1.lines().next().unwrap_or("")).map(|l| l.find(".output").map_or("", |i| &l[..i + 7])).unwrap_or("");
+    Some((c.get(1)?.as_str(), file))
+}
+
 /// Calls into the backend. `call` may read files: never run it on the interface's thread.
 pub mod backend {
     use crate::util::Args;
@@ -54,6 +73,7 @@ pub fn run() {
         gpui_component::init(cx);
         if let Err(e) = cx.text_system().add_fonts(assets::fonts()) { log::warn!("[ui] fonts: {e}"); }
         theme::apply(cx);
+        menu(cx);
         let test = std::env::var_os("RELAY_TEST").is_some();
         // tests stay out of the way: on the second screen when there is one, without taking the keyboard
         let main = cx.primary_display().map(|d| d.id());
@@ -66,9 +86,13 @@ pub fn run() {
             focus: !test,
             window_background: WindowBackgroundAppearance::Opaque,
             app_id: Some("relay-native".into()),
+            // on Linux: our own title bar, not one above it
+            window_decorations: Some(WindowDecorations::Client),
             // a test window is in the background, where frames are held back: measure without that
             #[cfg(feature = "testing")]
             inactive_frame_interval: None,
+            // the Mac's three buttons, in the middle of our bar
+            titlebar: Some(TitlebarOptions { traffic_light_position: Some(point(px(14.), px(14.))), ..gpui_component::TitleBar::title_bar_options() }),
             ..gpui_component::TitleBar::window_options()
         };
         let events = events.clone();

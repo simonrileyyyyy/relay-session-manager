@@ -17,7 +17,8 @@ mod cursor;
 mod gemini;
 mod kiro;
 mod opencode;
-#[cfg(test)]
+// its answers were written down on Windows, with that system's paths and folders
+#[cfg(all(test, windows))]
 mod parity_tests;
 
 pub use io::FStat;

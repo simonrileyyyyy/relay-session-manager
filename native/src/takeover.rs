@@ -67,8 +67,17 @@ pub fn start() {
         log::info!("[takeover] the old Relay is uninstalled, its data is in the Recycle Bin");
     });
 }
+/// On a Mac and on Linux the update has already put this Relay in the old one's place. What was named
+/// and pinned there comes along once; its folder stays.
 #[cfg(not(windows))]
-pub fn start() {}
+pub fn start() {
+    let Some(old) = crate::util::web_view_data_dir().map(|d| d.join("relay.db")).filter(|f| f.is_file()) else { return };
+    if crate::m_db::get_setting("tookOver") == true { return; }
+    match crate::m_db::with(|db| merge(db, &old)) {
+        Ok(n) => { log::info!("[takeover] {n} entries came along"); crate::m_db::set_setting("tookOver", &true.into()); }
+        Err(e) => log::warn!("[takeover] could not read the old data: {e}"),
+    }
+}
 
 #[cfg(test)]
 mod tests {

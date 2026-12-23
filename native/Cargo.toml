@@ -1,6 +1,6 @@
 [package]
 name = "relay-native"
-version = "0.3.3"
+version = "0.4.0"
 edition = "2024"
 
 [features]
@@ -10,7 +10,7 @@ testing = ["gpui/test-support", "gpui_platform/test-support"]
 [dependencies]
 # interface
 gpui = "0.3"
-gpui_platform = "0.3"
+gpui_platform = { version = "0.3", features = ["font-kit", "x11", "wayland"] }
 gpui-component = { version = "1.1", features = ["syntect"] }
 gpui-kit-assets = "1.1"
 gpui-base = "1.1"
@@ -57,6 +57,16 @@ image = { version = "0.25", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_Registry", "Win32_System_Threading"] }
 # videos and sounds
 windows = { version = "0.62", features = ["Foundation", "Graphics_DirectX_Direct3D11", "Media_Core", "Media_Playback", "Storage_FileProperties", "Storage_Streams", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+dispatch2 = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-av-foundation = { version = "0.3", features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-core-media", "objc2-core-video"] }
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

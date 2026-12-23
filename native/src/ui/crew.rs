@@ -146,7 +146,8 @@ impl Relay {
     /// Below the message box, so it never scrolls away: a running agent costs credits.
     pub fn crew_list(&self, id: &str, small: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let all = self.crew(id, cx);
-        if all.is_empty() { return None; }
+        let shells = self.open.get(id).filter(|o| o.closed.is_none()).map(|o| o.chat.read(cx).shells(o.started.elapsed())).unwrap_or_default();
+        if all.is_empty() && shells.is_empty() { return None; }
         let busy = self.crewing.as_deref() == Some(id);
         let to = self.to.as_ref().filter(|t| t.0 == id).map(|t| t.1.tool.clone());
         let n = all.len();
@@ -170,6 +171,16 @@ impl Relay {
                 .child(stop(format!("stop {}", a.tool).into(), "Stop").on_click(cx.listener(move |t, _, window, cx| { cx.stop_propagation(); t.crew_do(id.clone(), Some(a1.clone()), Do::Stop, window, cx) })))
                 .on_click(cx.listener(move |t, _, window, cx| t.talk_to((!on).then(|| a2.clone()), window, cx)))
         });
+        // what Claude Code calls "1 shell still running"; a click shows what it printed so far
+        let list = list.collect::<Vec<_>>().into_iter().chain(shells.into_iter().enumerate().map(|(i, x)| {
+            let file = x.file.clone();
+            div().id(("shell", i)).flex_none().h(px(32.)).px(px(10.)).flex().items_center().gap(px(9.)).rounded(px(5.))
+                .child(svg().path("ui/dia.svg").size(px(9.)).flex_none().text_color(theme::accent()).with_animation(("shell-beat", i), Animation::new(Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.35, 1.)), |v, t| v.opacity(t)))
+                .child(div().flex_none().label(px(13.)).text_color(theme::t3()).child(theme::up("Shell")))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(15.)).text_color(theme::t1()).child(x.what.split_whitespace().collect::<Vec<_>>().join(" ")))
+                .child(div().flex_none().text_size(px(13.)).text_color(theme::t3()).child("Still running"))
+                .when(!file.is_empty(), |d| d.cursor_pointer().hover(|s| s.bg(theme::plate2())).on_click(cx.listener(move |t, _, window, cx| t.open_path(file.clone(), window, cx))))
+        }));
         Some(div().flex_none().px(px(24.)).pb(px(12.)).mt(px(-8.)).flex().flex_col().children(head).child(div().id("crew").max_h(px(132.)).overflow_y_scroll().flex().flex_col().gap(px(1.)).children(list)).into_any_element())
     }
 }

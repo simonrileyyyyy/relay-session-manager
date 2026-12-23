@@ -15,6 +15,8 @@ use std::sync::Arc;
 #[derive(Clone, PartialEq, Debug)]
 pub enum StepState { Running, Done, Failed }
 #[derive(Clone, Debug)]
+pub struct Shell { pub id: String, pub what: String, pub file: String, pub since: i64 }
+#[derive(Clone, Debug)]
 pub struct Step { pub tool: String, pub cat: &'static str, pub what: String, pub diff: Vec<(bool, String)>, pub out: String, pub state: StepState }
 #[derive(Clone, Debug)]
 pub enum Item {
@@ -45,6 +47,10 @@ pub struct Thread {
     pub todos: Vec<(String, String, String)>,
     /// pictures by the number Claude gave them; it counts from 1 again after a restart, so the newest wins
     pub pics: HashMap<usize, Arc<Image>>,
+    /// commands Claude left running in the background, oldest first
+    pub shells: Vec<Shell>,
+    /// the call that stops one, and which it stops
+    stops: HashMap<String, String>,
     /// the last item whose look changed, besides the ones added
     changed: Option<usize>,
 }
@@ -144,6 +150,7 @@ impl Thread {
                 return self.push(Item::Files { caption: s(&input, "caption").into(), files: f.iter().filter_map(|x| x.as_str().map(String::from)).collect() });
             }
         }
+        if name == "TaskStop" || name == "KillShell" { self.stops.insert(id.clone(), or_else(s(&input, "task_id"), s(&input, "shell_id"))); }
         if name == "Skill" { let k = s(&input, "skill"); if !k.is_empty() { bump(&mut self.used, "skill", k.trim_start_matches('/'), ""); } }
         if let Some(m) = name.strip_prefix("mcp__") {
             let srv = m.split("__").next().unwrap_or(m);
@@ -215,6 +222,12 @@ impl Thread {
                                     static NAME: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r#""title"\s*:\s*"([^"]+)""#).unwrap());
                                     if let Some(u) = URL.find(&v) { bump(&mut self.used, "link", u.as_str(), NAME.captures(&v).map(|c| c.get(1).unwrap().as_str()).unwrap_or("")); }
                                 }
+                                if let Some((n, file)) = super::shell_started(&v).filter(|_| ["Bash", "PowerShell", "Monitor"].contains(&st.tool.as_str())) {
+                                    let since = chrono::DateTime::parse_from_rfc3339(&s(p, "at")).map(|t| t.timestamp_millis()).unwrap_or(0);
+                                    self.shells.retain(|x| x.id != n);
+                                    self.shells.push(Shell { id: n.into(), what: st.what.clone(), file: file.into(), since });
+                                }
+                                if let Some(n) = self.stops.remove(&id).filter(|_| !p.get("err").is_some_and(crate::util::truthy)) { self.shells.retain(|x| x.id != n); }
                                 let agent = st.tool == "Agent" || st.tool == "Task";
                                 // a background agent answers at once with "launched": it is still working
                                 if !(agent && v.to_lowercase().starts_with("async agent launched")) {
@@ -246,6 +259,7 @@ impl Thread {
                 let at = chrono::DateTime::parse_from_rfc3339(&s(r, "at")).ok().map(|t| clock(t.with_timezone(&chrono::Local).naive_local(), chrono::Local::now().date_naive()));
                 self.push(Item::Took(match at { Some(at) => format!("{took} | {at}"), None => took }.into()));
             }
+            "over" => { let id = s(r, "id"); self.shells.retain(|x| x.id != id); }
             "unqueue" => self.items.retain(|i| !matches!(i, Item::You { sending: true, .. })),
             "compact" => { self.ctx = r.get("post").and_then(|p| p.as_u64()).unwrap_or(0); self.push(Item::Divider("Conversation compacted".into())); }
             _ => {}
@@ -401,6 +415,11 @@ impl ChatView {
         }).collect();
         v.sort_by(|a, b| a.since.cmp(&b.since).then_with(|| a.tool.cmp(&b.tool)));
         v
+    }
+    /// Commands Claude left running, as long as the Claude that started them is.
+    pub fn shells(&self, up: std::time::Duration) -> Vec<Shell> {
+        let from = chrono::Utc::now().timestamp_millis() - up.as_millis() as i64;
+        self.thread.shells.iter().filter(|x| x.since >= from).cloned().collect()
     }
     /// What you told an agent. Claude keeps that with the agent, not in this chat.
     pub fn told(&mut self, who: &str, text: &str, cx: &mut Context<Self>) {
@@ -655,6 +674,32 @@ mod tests {
         let mut v = super::Thread::default();
         v.apply(&serde_json::json!({ "k": "dur", "ms": 7000, "at": "2020-01-05T12:00:00.000Z" }));
         assert!(matches!(&v.items[0], super::Item::Took(x) if x.starts_with("Worked 7s | Jan ") && x.contains("2020")));
+    }
+    #[test]
+    fn updates_are_shown_and_thinking_is_not() {
+        let line = |show: serde_json::Value, v: &str| crate::m_transcript::slim(&serde_json::json!({ "type": "assistant", "thinkingDisplay": show, "message": { "model": "m", "content": [{ "type": "thinking", "thinking": v }] } }));
+        let mut t = super::Thread::default();
+        for r in [line("updates".into(), "The hall is done."), line("updates".into(), ""), line(serde_json::Value::Null, "secret")].into_iter().flatten() { t.apply(&r); }
+        assert!(matches!(&t.items[..], [super::Item::Prose(x)] if x.as_ref() == "The hall is done."), "{:?}", t.items);
+    }
+    #[test]
+    fn commands_left_running() {
+        let line = |o: serde_json::Value| crate::m_transcript::slim(&o).unwrap();
+        let mut t = super::Thread::default();
+        let run = |t: &mut super::Thread, id: &str, tool: &str, input: serde_json::Value, said: &str| {
+            t.apply(&line(serde_json::json!({ "type": "assistant", "message": { "model": "m", "content": [{ "type": "tool_use", "id": id, "name": tool, "input": input }] } })));
+            t.apply(&line(serde_json::json!({ "type": "user", "timestamp": "2026-12-23T02:00:00.000Z", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": said }] } })));
+        };
+        run(&mut t, "a", "Bash", serde_json::json!({ "command": "npm run dev", "description": "Start the site" }), "Command running in background with ID: b1x. Output is being written to: C:\\t\\b1x.output. You will be notified");
+        run(&mut t, "b", "Bash", serde_json::json!({ "command": "sleep 99" }), "Command was moved to the background (ID: b2x) so that a message can reach you. Output is being written to: /tmp/b2x.output");
+        run(&mut t, "c", "Bash", serde_json::json!({ "command": "cat notes" }), "it says: Command running in background with ID: b3x");
+        assert_eq!(t.shells.iter().map(|x| (x.id.as_str(), x.file.as_str())).collect::<Vec<_>>(), [("b1x", "C:\\t\\b1x.output"), ("b2x", "/tmp/b2x.output")]);
+        assert!(t.shells[0].since > 0 && !t.shells[0].what.is_empty());
+        t.apply(&line(serde_json::json!({ "type": "queue-operation", "operation": "enqueue", "content": "<task-notification>\n<task-id>b1x</task-id>\n<status>completed</status>\n</task-notification>" })));
+        assert_eq!(t.shells.len(), 1);
+        run(&mut t, "d", "TaskStop", serde_json::json!({ "task_id": "b2x" }), "Successfully stopped task: b2x");
+        assert!(t.shells.is_empty());
+        assert_eq!(crate::ui::shell_started("Command did not complete within its 118s timeout and was moved to the background (ID: b4x). Output is being written to: C:\\a b\\b4x.output. You").unwrap(), ("b4x", "C:\\a b\\b4x.output"));
     }
     #[test]
     fn pictures_fit() {

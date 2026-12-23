@@ -100,5 +100,7 @@ pub fn fonts() -> Vec<Cow<'static, [u8]>> {
         Cow::Borrowed(include_bytes!("../../assets/fonts/BarlowCondensed-800i.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../../assets/fonts/BarlowCondensed-900i.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../../assets/fonts/Geist.ttf").as_slice()),
+        // the terminal's; only Windows 11 brings it
+        Cow::Borrowed(include_bytes!("../../assets/fonts/CascadiaMono.ttf").as_slice()),
     ]
 }

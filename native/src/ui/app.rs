@@ -76,7 +76,13 @@ fn relay_runs(pid: u32) -> bool {
     }
 }
 #[cfg(not(windows))]
-fn relay_runs(_: u32) -> bool { false }
+fn relay_runs(pid: u32) -> bool {
+    if pid == 0 { return false; }
+    let out = std::process::Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output();
+    out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().rsplit('/').next().is_some_and(|f| f.to_lowercase().starts_with("relay")))
+}
+/// Where deleted things go, by its name on this system.
+pub const BIN: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sess { id: String, title: String, dir: String, pub runtime: String, modified: i64, pinned: bool, shell: bool, messages: u64 }
 
@@ -195,6 +201,8 @@ pub struct Relay {
     /// what was just picked there, until the session reports it
     picked: HashMap<(String, &'static str), (String, Instant)>,
     side_w: Pixels,
+    /// The title bar is held: the next move takes the window along (Mac and Linux; Windows does it by itself).
+    bar_held: bool,
     chat_w: f32,
     win_w: Pixels,
     drag: Option<Drag>,
@@ -410,7 +418,7 @@ impl Relay {
         let mut me = Self {
             placed: HashMap::new(), folders: vec![], seen: None, swipe: None, listed: vec![], pending: vec![], open: HashMap::new(), active: None, live: HashSet::new(), busy: HashSet::new(), attention: HashSet::new(), order: HashMap::new(),
             closed_secs: HashSet::new(), expanded: HashSet::new(), modes: HashMap::new(), mode: Mode::Split, meters: vec![], search, hits: HashSet::new(), search_no: 0, update: Value::Null, composer, drafts: HashMap::new(), files: HashMap::new(),
-            rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
+            rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
         };
         me.restore_prefs(cx);
         me.load(cx);
@@ -752,7 +760,7 @@ impl Relay {
         }
     }
     /// A path clicked in the chat or terminal ("src/a.rs:12"): pictures zoom, folders open, files show in the Code view.
-    fn open_path(&mut self, p: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_path(&mut self, p: String, window: &mut Window, cx: &mut Context<Self>) {
         let (path, line) = self.full(&p);
         if super::chat::is_image(&path) && std::path::Path::new(&path).is_file() { self.zoom = Some(std::path::PathBuf::from(path).into()); cx.notify(); return; }
         let file = std::path::Path::new(&path).is_file();
@@ -990,7 +998,7 @@ impl Relay {
                     if n == 0 { return t.say("Could not delete", cx); }
                     for id in &all { t.forget(id); }
                     t.load(cx);
-                    t.say(if n == 1 { "Session moved to the Recycle Bin".to_string() } else { format!("{n} sessions moved to the Recycle Bin") }, cx);
+                    t.say(if n == 1 { format!("Session moved to the {BIN}") } else { format!("{n} sessions moved to the {BIN}") }, cx);
                 });
             }).detach();
         });
@@ -1355,7 +1363,7 @@ impl Relay {
         // Claude's own key for it: what is queued goes now, and what is in the box with it
         if k.modifiers.control && bare && k.key == "enter" && !k.modifiers.shift && self.is_claude() && (self.push(in_box, window, cx) || in_box) { return cx.stop_propagation(); }
         // the window would take these for itself (next button, copy)
-        if k.key == "tab" && !k.modifiers.control && !k.modifiers.alt || k.key == "c" && k.modifiers.control {
+        if k.key == "tab" && !k.modifiers.control && !k.modifiers.alt || k.key == "c" && (k.modifiers.control || k.modifiers.platform) {
             if let Some(o) = self.active.as_ref().and_then(|a| self.open.get(a)).filter(|_| self.page.is_none()) {
                 if o.term.read(cx).focus.is_focused(window) { o.term.clone().update(cx, |t, cx| t.press(k, cx)); return cx.stop_propagation(); }
                 if k.key == "tab" && o.card.read(cx).focus.is_focused(window) { o.card.clone().update(cx, |c, cx| c.stroke(k, window, cx)); return cx.stop_propagation(); }
@@ -1571,7 +1579,7 @@ impl Relay {
         };
         if let Some(b) = bytes { send("terminal-input", vec![json!(id), json!(b)]); cx.stop_propagation(); return; }
         // a copied picture or copied files
-        if k == "v" && (m.control || m.alt) {
+        if k == "v" && (m.control || m.alt || m.platform) {
             let Some(item) = super::pasted::clipboard(cx) else { return };
             if let Some(t) = item.text().filter(|t| !t.is_empty()) {
                 // Ctrl+Shift+V puts it in as it is
@@ -2320,7 +2328,7 @@ fn session_menu(m: PopupMenu, s: &Sess, running: bool, me: &Entity<Relay>) -> Po
         .separator().item(item("Delete session", me, id, |t, id, _, cx| {
             let running = t.live.contains(&id);
             let name = t.find(&id).map(|s| s.title.chars().take(60).collect::<String>()).unwrap_or_default();
-            t.confirm("Delete this session?", format!("\"{name}\" goes to the Recycle Bin.{}", if running { " It is still running and will be stopped first." } else { "" }), if running { "Stop and delete" } else { "Delete" }, move |t, w, cx| t.delete(vec![id], w, cx), cx);
+            t.confirm("Delete this session?", format!("\"{name}\" goes to the {BIN}.{}", if running { " It is still running and will be stopped first." } else { "" }), if running { "Stop and delete" } else { "Delete" }, move |t, w, cx| t.delete(vec![id], w, cx), cx);
         }).danger())
 }
 fn folder_menu(m: PopupMenu, dir: &str, ids: &[String], me: &Entity<Relay>) -> PopupMenu {
@@ -2332,7 +2340,7 @@ fn folder_menu(m: PopupMenu, dir: &str, ids: &[String], me: &Entity<Relay>) -> P
             let all = all.clone();
             me2.update(cx, |t, cx| {
                 let run = all.iter().filter(|i| t.live.contains(*i)).count();
-                t.confirm(format!("Delete {} session{}?", all.len(), if all.len() == 1 { "" } else { "s" }), format!("Everything in \"{name}\" goes to the Recycle Bin.{}", if run > 0 { format!(" {run} still running will be stopped first.") } else { String::new() }), "Delete all", move |t, w, cx| t.delete(all, w, cx), cx);
+                t.confirm(format!("Delete {} session{}?", all.len(), if all.len() == 1 { "" } else { "s" }), format!("Everything in \"{name}\" goes to the {BIN}.{}", if run > 0 { format!(" {run} still running will be stopped first.") } else { String::new() }), "Delete all", move |t, w, cx| t.delete(all, w, cx), cx);
             });
         }))
 }
@@ -2362,7 +2370,12 @@ impl Render for Relay {
                         .on_click(cx.listener(|t, _, window, cx| t.new_elsewhere(window, cx))))))).into_any_element()
             }
         };
-        let win = |id: &'static str, icon: &'static str, area: WindowControlArea| div().id(id).w(px(56.)).h_full().flex().items_center().justify_center().window_control_area(area).hover(move |s| s.bg(if icon == "close" { theme::danger() } else { theme::plate2() })).child(Self::icon(icon, 16., theme::t2()));
+        // under a window manager that draws its own buttons there are none of ours
+        let ours = !cfg!(target_os = "macos") && (cfg!(windows) || matches!(window.window_decorations(), Decorations::Client { .. }));
+        let win = |id: &'static str, icon: &'static str, area: WindowControlArea| div().id(id).w(px(56.)).h_full().flex().items_center().justify_center().window_control_area(area).hover(move |s| s.bg(if icon == "close" { theme::danger() } else { theme::plate2() })).child(Self::icon(icon, 16., theme::t2()))
+            .when(cfg!(target_os = "linux"), |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(move |_, window, _| match id { "min" => window.minimize_window(), "max" => window.zoom_window(), _ => window.remove_window() }));
+        // the Mac's own three buttons are at the left
+        let lights = if cfg!(target_os = "macos") && !window.is_fullscreen() { px(92.) } else { px(24.) };
         div().relative().size_full().flex().flex_col().bg(theme::void()).font_family(theme::body()).text_size(px(16.)).text_color(theme::t2())
             .on_mouse_move(cx.listener(|t, e: &MouseMoveEvent, window, cx| {
                 let Some(d) = t.drag else { return };
@@ -2374,8 +2387,13 @@ impl Render for Relay {
             .on_mouse_up(MouseButton::Left, cx.listener(|t, _, _, cx| if t.drag.take().is_some() { t.save_prefs(cx); }))
             .on_drop(cx.listener(|t, p: &ExternalPaths, _, cx| t.attach(p.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect(), cx)))
             .child(div().flex_none().h(px(44.)).flex().items_center().border_b_1().border_color(theme::line())
-                .child(div().id("bar").flex_1().h_full().flex().items_center().gap(px(10.)).pl(px(24.)).window_control_area(WindowControlArea::Drag).child(Self::icon("mark", 20., theme::accent())).child(div().heading(px(20.)).text_color(theme::t1()).child(theme::up("Relay"))))
-                .children((!cfg!(target_os = "macos")).then(|| div().h_full().flex().child(win("min", "min", WindowControlArea::Min)).child(win("max", if window.is_maximized() { "restore" } else { "max" }, WindowControlArea::Max)).child(win("close", "close", WindowControlArea::Close)))))
+                .child(div().id("bar").flex_1().h_full().flex().items_center().gap(px(10.)).pl(lights).window_control_area(WindowControlArea::Drag)
+                    .when(!cfg!(windows), |d| d
+                        .on_mouse_down(MouseButton::Left, cx.listener(|t, _, _, _| t.bar_held = true))
+                        .on_mouse_up(MouseButton::Left, cx.listener(|t, _, _, _| t.bar_held = false))
+                        .on_mouse_move(cx.listener(|t, e: &MouseMoveEvent, window, _| if std::mem::take(&mut t.bar_held) && e.pressed_button == Some(MouseButton::Left) { window.start_window_move(); }))
+                        .on_click(|e, window, _| if e.click_count() == 2 { if cfg!(target_os = "macos") { window.titlebar_double_click() } else { window.zoom_window() } })).child(Self::icon("mark", 20., theme::accent())).child(div().heading(px(20.)).text_color(theme::t1()).child(theme::up("Relay"))))
+                .children(ours.then(|| div().h_full().flex().child(win("min", "min", WindowControlArea::Min)).child(win("max", if window.is_maximized() { "restore" } else { "max" }, WindowControlArea::Max)).child(win("close", "close", WindowControlArea::Close)))))
             .child(div().flex_1().min_h_0().flex().child(self.sidebar(cx)).child(div().relative().flex_1().min_w_0().h_full().overflow_hidden().children(old).child(div().relative().left(main_x).size_full().child(main))))
             .children(self.overlays(cx))
             .children(super::menu::layer(window, cx))

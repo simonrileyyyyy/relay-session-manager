@@ -420,7 +420,7 @@ impl Files {
             let _ = this.update_in(cx, |t, window, cx| {
                 if r["ok"].as_bool() != Some(true) { return t.say(format!("Could not undo. {}", r["error"].as_str().unwrap_or("")), cx); }
                 let gone = r["trashed"].as_bool() == Some(true);
-                t.say(if gone { format!("{} moved to the Recycle Bin", name_of(&path)) } else { format!("{} is back to how it was", name_of(&path)) }, cx);
+                t.say(if gone { format!("{} moved to the {}", name_of(&path), super::app::BIN) } else { format!("{} is back to how it was", name_of(&path)) }, cx);
                 t.changes.retain(|c| !same(&c.path, &path));
                 if gone { t.close_tab(&path, window, cx); } else { t.open(path, Some(false), None, window, cx); }
             });
@@ -532,7 +532,7 @@ impl Files {
                     m.item(item("Rename", |t, r, _, w, cx| t.name_it(r, "rename", w, cx)))
                         .item(item("Copy path", |t, _, p, _, cx| { cx.write_to_clipboard(ClipboardItem::new_string(p)); t.say("Path copied", cx); }))
                         .item(item("Show in folder", |_, _, p, _, cx| ask(cx, "cl-reveal", vec![json!(p)]).detach()))
-                        .separator().item(item("Move to Recycle Bin", |t, r, p, w, cx| {
+                        .separator().item(item(if cfg!(windows) { "Move to Recycle Bin" } else { "Move to Trash" }, |t, r, p, w, cx| {
                             if t.doc.as_ref().is_some_and(|d| same(&d.path, &p)) { if !t.leave(cx) { return; } t.doc = None; }
                             t.tabs.retain(|x| !same(x, &p));
                             let job = ask(cx, "rl-trash-entry", vec![json!(r.0), json!(r.1)]);

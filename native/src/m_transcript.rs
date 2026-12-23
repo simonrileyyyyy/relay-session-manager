@@ -97,6 +97,12 @@ pub fn slim(o: &Value) -> Option<Value> {
     if ty == "queue-operation" && o.get("operation").and_then(|x| x.as_str()) == Some("popAll") {
         return Some(json!({ "k": "unqueue" }));
     }
+    // a command that ran in the background is over (one that only has something to say gives no status)
+    if ty == "queue-operation" && o.get("operation").and_then(|x| x.as_str()) == Some("enqueue") {
+        let c = o.get("content").and_then(|x| x.as_str()).filter(|c| c.trim_start().starts_with("<task-notification>") && c.contains("<status>"))?;
+        let id = c.split_once("<task-id>")?.1.split_once("</task-id>")?.0.trim();
+        return Some(json!({ "k": "over", "id": id }));
+    }
     let uuid = if t(o.get("uuid")) { o["uuid"].clone() } else { Value::Null };
     if ty == "attachment" {
         if let Some(att) = o.get("attachment").filter(|x| t(Some(x))) {
@@ -167,6 +173,8 @@ pub fn slim(o: &Value) -> Option<Value> {
                             let mut m = with_opt(with_opt(m, "t", Some(&json!("result"))), "id", b.get("tool_use_id"));
                             m.insert("v".into(), json!(cut(v.as_ref(), 6000)));
                             m.insert("err".into(), json!(t(b.get("is_error"))));
+                            // when a command that stays in the background was started
+                            if let Some(at) = o.get("timestamp").filter(|_| m["v"].as_str().is_some_and(|v| crate::ui::shell_started(v).is_some())) { m.insert("at".into(), at.clone()); }
                             parts.push(Value::Object(m));
                         }
                         _ => {}
@@ -191,6 +199,8 @@ pub fn slim(o: &Value) -> Option<Value> {
             }
             match b.get("type").and_then(|x| x.as_str()) {
                 Some("text") if t(b.get("text")) => parts.push(json!({ "t": "text", "v": b["text"] })),
+                // what the terminal shows with "· summary" behind it: said to you, but saved as thinking
+                Some("thinking") if t(b.get("thinking")) && o.get("thinkingDisplay").and_then(|x| x.as_str()) == Some("updates") => parts.push(json!({ "t": "text", "v": b["thinking"] })),
                 Some("tool_use") => {
                     let todo = b.get("name").and_then(|x| x.as_str()) == Some("TodoWrite");
                     let limit = if todo { 20000 } else { 4000 };

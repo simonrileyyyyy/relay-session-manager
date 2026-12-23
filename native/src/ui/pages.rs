@@ -284,7 +284,7 @@ impl Pages {
             Self::option("Text size", "Size of chat messages.", self.seg("size", &[("s", "Small"), ("m", "Medium"), ("l", "Large")], &l("size", "m"), false, cx)).into_any_element(),
             Self::option("File links", "What happens when you click a file name in the chat.", self.seg("fileOpen", &[("editor", "In Relay"), ("app", "Default app")], &l("fileOpen", "editor"), false, cx)).into_any_element(),
             Self::group("Look").into_any_element(),
-            Self::option("Mode", "Match Windows follows your system setting.", self.seg("mode", &[("dark", "Dark"), ("dgrey", "Dark grey"), ("grey", "Grey"), ("light", "Light"), ("system", "Match Windows")], &l("mode", "dark"), false, cx)).into_any_element(),
+            Self::option("Mode", if cfg!(windows) { "Match Windows follows your system setting." } else { "Match system follows your system setting." }, self.seg("mode", &[("dark", "Dark"), ("dgrey", "Dark grey"), ("grey", "Grey"), ("light", "Light"), ("system", if cfg!(windows) { "Match Windows" } else { "Match system" })], &l("mode", "dark"), false, cx)).into_any_element(),
             Self::option("Accent colour", "Used for status, buttons and highlights.", div().flex().items_center().gap(px(8.)).children(theme::ACCENTS.iter().map(|&(id, name, c)| {
                 div().id(name).size(px(28.)).rounded(px(6.)).cursor_pointer().border_2().border_color(if accent == id { theme::t1() } else { hsla(0., 0., 0., 0.) }).p(px(3.)).child(div().size_full().rounded(px(3.)).bg(rgb(c))).on_click(cx.listener(move |t, _, _, cx| t.set_look("theme", id, cx)))
             })).child(Self::field(&self.color).w(px(110.)).when(accent == "custom", |d| d.border_color(theme::t1())))).into_any_element(),

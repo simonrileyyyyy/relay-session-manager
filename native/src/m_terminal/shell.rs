@@ -335,6 +335,6 @@ mod tests {
         assert_eq!(windows_to_wsl_path(r"C:\Users\foo"), "/mnt/c/Users/foo");
         assert_eq!(windows_to_wsl_path("/home/x"), "/home/x");
         assert!(is_wsl_shell("wsl.exe"));
-        assert!(is_wsl_shell(r"C:\Windows\System32\WSL.EXE"));
+        assert!(!cfg!(windows) || is_wsl_shell(r"C:\Windows\System32\WSL.EXE"));
     }
 }
