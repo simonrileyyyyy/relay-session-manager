@@ -146,6 +146,34 @@ pub fn init_logging() {
     let _ = CombinedLogger::init(loggers);
 }
 
+/// Starts a program that goes on when Relay closes. Gives its process number.
+/// `Command` hands every connection Relay has open to what it starts, which keeps them open after Relay is gone.
+#[cfg(windows)]
+pub fn spawn_alone(exe: &std::path::Path, args: &[&str]) -> std::io::Result<u32> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let line = std::iter::once(exe.to_string_lossy().into_owned()).chain(args.iter().map(|a| a.to_string())).map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a }).collect::<Vec<_>>().join(" ");
+    let (app, mut line, dir) = (wide(exe.as_os_str()), wide(line.as_ref()), wide(home().as_os_str()));
+    unsafe {
+        let mut si: STARTUPINFOW = std::mem::zeroed();
+        si.cb = size_of::<STARTUPINFOW>() as u32;
+        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+        if CreateProcessW(app.as_ptr(), line.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, std::ptr::null(), dir.as_ptr(), &si, &mut pi) == 0 { return Err(std::io::Error::last_os_error()); }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        Ok(pi.dwProcessId)
+    }
+}
+#[cfg(not(windows))]
+pub fn spawn_alone(exe: &std::path::Path, args: &[&str]) -> std::io::Result<u32> {
+    use std::process::Stdio;
+    let mut c = std::process::Command::new(exe).args(args).current_dir(home()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let id = c.id();
+    std::thread::spawn(move || c.wait());
+    Ok(id)
+}
+
 /// Run a program without flashing a console window, return (exit ok, stdout, stderr).
 pub fn run(cmd: &str, args: &[&str], cwd: Option<&std::path::Path>) -> (bool, String, String) {
     let mut c = std::process::Command::new(cmd);

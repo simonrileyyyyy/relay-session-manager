@@ -40,6 +40,13 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1600x1000x24" bash -c "openbox & sleep 1; picom --backend xrender & sleep 1; node installer/smoke.mjs target/debug/relay-native smoke"
           else node installer/smoke.mjs target/debug/relay-native smoke; fi
+      - name: The same from an AppImage
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o /tmp/linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x /tmp/linuxdeploy; strip -g -o /tmp/relay-native target/debug/relay-native
+          LINUXDEPLOY=/tmp/linuxdeploy bash installer/linux.sh /tmp/relay-native 0.0.0 packed
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1600x1000x24" bash -c "openbox & sleep 1; picom --backend xrender & sleep 1; node installer/smoke.mjs packed/Relay-Linux-0.0.0.AppImage smoke/packed"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "smoke-${{ matrix.os }}", path: native/smoke, if-no-files-found: ignore }

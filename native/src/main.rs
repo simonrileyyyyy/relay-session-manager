@@ -40,6 +40,13 @@ fn dispatch(ch: &str, a: &Args) -> R {
 
 fn main() {
     util::init_logging();
+    let args: Vec<String> = std::env::args().collect();
+    // the process that holds the terminals, not Relay itself
+    if args.get(1).is_some_and(|a| a == "--keep") { return m_terminal::keep::run(args.get(2).map_or("", |b| b)); }
+    // a restart: the Relay before this one closes first
+    if let Some(pid) = args.iter().position(|a| a == "--after").and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok()) {
+        for _ in 0..200 { if !ui::relay_runs(pid) { break; } std::thread::sleep(std::time::Duration::from_millis(100)); }
+    }
     log::info!("Relay {} starting", env!("CARGO_PKG_VERSION"));
     ui::run();
 }

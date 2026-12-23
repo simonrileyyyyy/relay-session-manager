@@ -9,6 +9,7 @@
 // every few ms) and a waiter (child exit → drain → process-exited).
 mod activity;
 mod db;
+pub(crate) mod keep;
 mod mcp;
 pub(crate) mod output;
 mod peers;
@@ -20,13 +21,13 @@ mod transitions;
 use crate::util::{self, ok, truthy, Args, R};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{CommandBuilder, MasterPty, PtySize};
 use regex::Regex;
 use serde_json::{json, Map, Value};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -103,8 +104,10 @@ pub(crate) struct Session {
     pub pid: Option<u32>,
     pub st: Mutex<State>,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
-    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
+    way: Mutex<Option<Way>>,
+    killer: Mutex<Box<dyn FnMut() + Send>>,
+    /// bytes of output handled so far
+    seen: AtomicU64,
     /// The size the page asked for last. Held while resizing, so sizes apply in order.
     size: Mutex<(u16, u16)>,
     out: output::OutQueue,
@@ -115,8 +118,9 @@ impl Session {
         st.real_session_id.clone().unwrap_or_else(|| self.launch_id.clone())
     }
     fn resize(&self, cols: u16, rows: u16) -> bool {
-        match self.master.lock().as_ref() {
-            Some(m) => m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).is_ok(),
+        match self.way.lock().as_ref() {
+            Some(Way::Here(m)) => m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).is_ok(),
+            Some(Way::Kept(l, size)) => { *size.lock() = (cols, rows); l.resize(cols, rows) }
             None => false,
         }
     }
@@ -128,13 +132,14 @@ impl Session {
         }
     }
     /// pty.kill(): the whole process tree, by PID.
+    fn size_now(&self) -> Option<(u16, u16)> {
+        match self.way.lock().as_ref()? { Way::Here(m) => m.get_size().ok().map(|s| (s.cols, s.rows)), Way::Kept(_, s) => Some(*s.lock()) }
+    }
     fn kill(&self) {
         if let Some(pid) = self.pid {
             kill_tree(pid);
         }
-        if let Some(k) = self.killer.lock().as_mut() {
-            let _ = k.kill();
-        }
+        (self.killer.lock())();
     }
 }
 
@@ -282,14 +287,34 @@ pub(crate) fn merge_add_dirs(existing: &Value, extra: &[String]) -> String {
 // ---------------------------------------------------------------------------
 // Spawning
 
+/// Where a terminal lives: in the keeper, or in Relay itself when there is none (it ends with Relay then).
+pub(crate) enum Way { Here(Box<dyn MasterPty + Send>), Kept(keep::Link, Mutex<(u16, u16)>) }
 pub(crate) struct Spawned {
-    master: Box<dyn MasterPty + Send>,
-    child: Box<dyn portable_pty::Child + Send + Sync>,
+    way: Way,
+    pid: Option<u32>,
+    /// waits for the end: exit code and signal
+    wait: Box<dyn FnOnce() -> (i64, Option<String>) + Send>,
+    killer: Box<dyn FnMut() + Send>,
     reader: Box<dyn Read + Send>,
     writer: Box<dyn Write + Send>,
+    /// the console's first question (where is the cursor) is still to come
+    asks: bool,
 }
 
-pub(crate) fn spawn_pty(program: &str, args: &[String], cwd: &str, env: &Env, cols: u16, rows: u16) -> Result<Spawned, String> {
+pub(crate) fn spawn_pty(id: &str, program: &str, args: &[String], cwd: &str, env: &Env, cols: u16, rows: u16) -> Result<Spawned, String> {
+    if let Some(r) = keep::open(id, program, args, cwd, env, cols, rows) { return r; }
+    let (master, mut child, reader, writer) = spawn_direct(program, args, cwd, env, cols, rows)?;
+    let mut killer = child.clone_killer();
+    Ok(Spawned {
+        way: Way::Here(master),
+        pid: child.process_id(),
+        wait: Box::new(move || match child.wait() { Ok(st) => (st.exit_code() as i64, st.signal().map(|x| x.to_string())), Err(_) => (1, None) }),
+        killer: Box::new(move || { let _ = killer.kill(); }),
+        reader, writer, asks: cfg!(windows),
+    })
+}
+type Direct = (Box<dyn MasterPty + Send>, Box<dyn portable_pty::Child + Send + Sync>, Box<dyn Read + Send>, Box<dyn Write + Send>);
+pub(crate) fn spawn_direct(program: &str, args: &[String], cwd: &str, env: &Env, cols: u16, rows: u16) -> Result<Direct, String> {
     let pair = portable_pty::native_pty_system()
         .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
@@ -305,19 +330,23 @@ pub(crate) fn spawn_pty(program: &str, args: &[String], cwd: &str, env: &Env, co
     drop(pair.slave);
     let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    Ok(Spawned { master: pair.master, child, reader, writer })
+    Ok((pair.master, child, reader, writer))
 }
 
 /// Register a spawned PTY under `id` and start its threads.
-fn start_session(id: &str, state: State, sp: Spawned) -> Arc<Session> {
-    let Spawned { master, mut child, reader, writer } = sp;
+fn start_session(id: &str, state: State, sp: Spawned) -> Arc<Session> { start_session_as(id, id, state, sp, 0) }
+/// `launch_id`: what it was started as; `id`: what it is known by now. `seen`: how much output was handled before a restart.
+fn start_session_as(launch_id: &str, id: &str, state: State, sp: Spawned, seen: u64) -> Arc<Session> {
+    let Spawned { way, pid, wait, killer, reader, writer, asks } = sp;
+    if matches!(way, Way::Kept(..)) { start_notes(); }
     let session = Arc::new(Session {
-        launch_id: id.to_string(),
-        pid: child.process_id(),
+        launch_id: launch_id.to_string(),
+        pid,
+        seen: AtomicU64::new(seen),
         st: Mutex::new(state),
         writer: Mutex::new(Some(writer)),
-        master: Mutex::new(Some(master)),
-        killer: Mutex::new(Some(child.clone_killer())),
+        way: Mutex::new(Some(way)),
+        killer: Mutex::new(killer),
         size: Mutex::new((0, 0)),
         out: output::OutQueue::default(),
     });
@@ -333,35 +362,30 @@ fn start_session(id: &str, state: State, sp: Spawned) -> Arc<Session> {
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     let s = session.clone();
     let _ = std::thread::Builder::new().name(format!("pty-read-{id}")).spawn(move || {
-        read_loop(&s, reader);
+        read_loop(&s, reader, asks);
         let _ = done_tx.send(());
     });
 
     let s = session.clone();
     let _ = std::thread::Builder::new().name(format!("pty-wait-{id}")).spawn(move || {
-        let status = child.wait();
+        let (code, signal) = wait();
         // ConPTY keeps the output pipe open until the pseudoconsole is closed: close it,
         // then let the reader drain what the console still had, so data comes before the exit.
-        let master = s.master.lock().take();
-        drop(master);
+        let way = s.way.lock().take();
+        drop(way);
         let _ = done_rx.recv_timeout(Duration::from_secs(2));
         s.writer.lock().take();
-        let (code, signal) = match &status {
-            Ok(st) => (st.exit_code() as i64, st.signal().map(|x| x.to_string())),
-            Err(_) => (1, None),
-        };
         on_exit(&s, code, signal);
     });
     session
 }
 
-fn read_loop(s: &Arc<Session>, mut reader: Box<dyn Read + Send>) {
+fn read_loop(s: &Arc<Session>, mut reader: Box<dyn Read + Send>, mut cursor_query: bool) {
     let mut dec = output::Utf8Stream::default();
     let mut buf = vec![0u8; 64 * 1024];
     // portable-pty opens ConPTY with PSEUDOCONSOLE_INHERIT_CURSOR: the console first asks
     // for the cursor position (ESC[6n) and starts nothing until it is answered. node-pty
     // never asks, so the page must not see it: answered here (a fresh screen, 1;1).
-    let mut cursor_query = cfg!(windows);
     let mut early = String::new();
     loop {
         match reader.read(&mut buf) {
@@ -385,6 +409,7 @@ fn read_loop(s: &Arc<Session>, mut reader: Box<dyn Read + Send>) {
                 if !text.is_empty() {
                     on_data(s, &text);
                 }
+                s.seen.fetch_add(n as u64, Ordering::Relaxed);
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break, // EIO on unix when the child side closes
@@ -591,7 +616,9 @@ fn sweep_terminal_activity() -> usize {
 fn foreground_process_name(s: &Session) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
-        let pid = s.master.lock().as_ref()?.process_group_leader()?;
+        // the foreground group of its terminal: the sixth field after the name
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", s.pid?)).ok()?;
+        let pid: i32 = stat.rsplit_once(')')?.1.split_whitespace().nth(5)?.parse().ok().filter(|p| *p > 0)?;
         return std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|x| x.trim().to_string());
     }
     #[allow(unreachable_code)]
@@ -701,7 +728,7 @@ fn reattach(session_id: &str, s: &Arc<Session>) -> Value {
     // What was waiting to be sent is in the replay already.
     s.out.discard_and_with(|| {
         if !replay.is_empty() {
-            send("terminal-data", json!([session_id, replay]));
+            send("terminal-data", json!([session_id, replay, s.size_now()]));
         }
     });
     json!({ "ok": true, "reattached": true, "mcpActive": st.mcp_active })
@@ -724,6 +751,7 @@ fn open_terminal(session_id: &str, project_path_v: &Value, is_new: bool, options
         return fail("Session is archived. Unarchive it before resuming.");
     }
 
+    back_done();
     if let Some(s) = reg_get(session_id) {
         return reattach(session_id, &s);
     }
@@ -879,7 +907,7 @@ fn open_terminal(session_id: &str, project_path_v: &Value, is_new: bool, options
         // The user's own shell: no nested-Claude marker if Relay itself was started from Claude.
         let mut env = terminal_env(&[]);
         env.remove("CLAUDECODE");
-        spawn_pty(&shell_path, &shell::shell_args(&shell_path, None, &extra_args), &cwd, &env, 120, 30)
+        spawn_pty(session_id, &shell_path, &shell::shell_args(&shell_path, None, &extra_args), &cwd, &env, 120, 30)
     } else {
         let h = harness.unwrap_or(signals::DEFAULT_HARNESS);
         let mut cmd = signals::launch_binary(h);
@@ -928,7 +956,7 @@ fn open_terminal(session_id: &str, project_path_v: &Value, is_new: bool, options
             env.set("CLAUDE_CODE_SSE_PORT", &port.to_string());
         }
         log::info!("[launch] {}: {cmd}", runtime_id.as_deref().unwrap_or(""));
-        let r = spawn_pty(&shell_path, &shell::shell_args(&shell_path, Some(&cmd), &extra_args), &cwd, &env, 120, 30);
+        let r = spawn_pty(session_id, &shell_path, &shell::shell_args(&shell_path, Some(&cmd), &extra_args), &cwd, &env, 120, 30);
         if r.is_err() && mcp_active {
             mcp::shutdown_server(session_id);
         }
@@ -1210,13 +1238,109 @@ pub fn running_project_session(project_id: &str) -> Option<String> {
 pub fn start() {
     // read the environment once, before anything can change it
     Lazy::force(&CLEAN_ENV);
+    std::thread::spawn(|| { take_back(); *BACK.0.lock() = true; BACK.1.notify_all(); keep::prepare(); });
+}
+
+// ---------------------------------------------------------------------------
+// Sessions run on in the keeper while Relay restarts
+
+/// Relay closes only to open again: the sessions are left running.
+static STAY: AtomicBool = AtomicBool::new(false);
+pub fn stay(on: bool) { STAY.store(on, Ordering::SeqCst); }
+/// The sessions that ran on have been taken back.
+static BACK: (Mutex<bool>, parking_lot::Condvar) = (Mutex::new(false), parking_lot::Condvar::new());
+fn back_done() {
+    if cfg!(test) { return; }
+    let mut d = BACK.0.lock();
+    if !*d { BACK.1.wait_for(&mut d, Duration::from_secs(20)); }
+}
+
+/// What the next Relay has to know about a session to go on with it.
+fn notes_of(s: &Session) -> Value {
+    // what was seen first: anything newer comes again rather than not at all
+    let seen = s.seen.load(Ordering::Relaxed);
+    let st = s.st.lock();
+    let id = s.current_id(&st);
+    json!({
+        "stay": STAY.load(Ordering::SeqCst), "seen": seen, "launchId": s.launch_id, "realId": st.real_session_id, "project": st.project_path, "folder": st.project_folder, "slug": st.session_slug,
+        "plain": st.is_plain_terminal, "runtime": st.runtime, "forkFrom": st.fork_from, "projectId": st.project_id, "trackId": st.track_id, "formerTrack": st.former_track_name,
+        "pending": st.pending_launch.as_ref().map(|p| json!({ "tag": p.tag, "forkFrom": p.fork_from, "project": p.project_path, "at": p.spawned_at })),
+        "openedAt": st.opened_at, "alt": st.alt_screen, "busy": st.cli_busy && !st.is_plain_terminal, "oscIdle": st.osc_idle, "titleBusy": st.title_busy, "attention": st.title_attention,
+        "mcp": if st.mcp_active { mcp::place_of(&id) } else { None }, "relay": peers::place(),
+    })
+}
+fn state_from(n: &Value, old: &str) -> State {
+    let g = |k: &str| n[k].as_str().map(String::from);
+    let on = |k: &str| n[k] == true;
+    let plain = on("plain");
+    let p = &n["pending"];
+    State {
+        output_buffer: old.split_inclusive('\n').map(String::from).collect(), output_buffer_size: old.len(), alt_screen: on("alt"),
+        project_path: g("project").unwrap_or_default(), project_folder: g("folder"), session_slug: g("slug"), is_plain_terminal: plain, runtime: g("runtime"), fork_from: g("forkFrom"),
+        activity: plain.then(|| activity::Activity::new(None, CAN_POLL_PROCESS, now_ms() as u64)), project_id: g("projectId"), track_id: g("trackId"), former_track_name: g("formerTrack"),
+        pending_launch: p.is_object().then(|| PendingLaunch { tag: p["tag"].as_str().map(String::from), fork_from: p["forkFrom"].as_str().map(String::from), project_path: p["project"].as_str().unwrap_or("").into(), spawned_at: p["at"].as_i64().unwrap_or(0) }),
+        opened_at: n["openedAt"].as_i64().unwrap_or_else(now_ms), real_session_id: g("realId"), cli_busy: on("busy"), osc_idle: on("oscIdle"), title_busy: on("titleBusy"), title_attention: on("attention"),
+        ..Default::default()
+    }
+}
+fn take_back() {
+    let all = keep::back();
+    // the same address for the sessions that know it, before anything asks for a new one
+    for b in &all { if let (Some(p), Some(k)) = (b.notes["relay"][0].as_u64(), b.notes["relay"][1].as_str()) { peers::same_place(p as u16, k); } }
+    for b in all {
+        let n = &b.notes;
+        let launch = n["launchId"].as_str().unwrap_or(&b.id).to_string();
+        let mut st = state_from(n, &String::from_utf8_lossy(&b.old));
+        let id = st.real_session_id.clone().unwrap_or_else(|| launch.clone());
+        if st.runtime.as_deref() == Some(signals::DEFAULT_HARNESS) {
+            if let Some(rd) = st.project_folder.as_ref().and_then(|f| std::fs::read_dir(transcript::projects_dir().join(f)).ok()) {
+                st.known_jsonl_files = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| f.ends_with(".jsonl")).collect();
+            }
+            let _ = peers::config_for(&launch);
+        }
+        if let (Some(p), Some(t)) = (n["mcp"][0].as_u64(), n["mcp"][1].as_str()) {
+            match mcp::start_at(&id, vec![st.project_path.clone()], p as u16, t.into()) { Ok(_) => st.mcp_active = true, Err(e) => log::warn!("[mcp] {id}: {e}") }
+        }
+        let (busy, needs) = (st.cli_busy, st.title_attention);
+        log::info!("[keep] {id} ran on");
+        start_session_as(&launch, &id, st, b.sp, n["seen"].as_u64().unwrap_or(0));
+        if busy { send("cli-busy-state", json!([id, true])); }
+        if needs { send("terminal-notification", json!([id, "", "attention"])); }
+    }
+}
+/// For the interface: what runs already when it opens.
+fn running_on() -> Vec<Value> {
+    back_done();
+    reg_snapshot().into_iter().filter_map(|(id, s)| {
+        let st = s.st.lock();
+        (!st.exited && matches!(*s.way.lock(), Some(Way::Kept(..)))).then(|| json!({ "id": id, "dir": st.project_path, "runtime": st.runtime, "shell": st.is_plain_terminal, "busy": st.cli_busy, "attention": st.title_attention }))
+    }).collect()
+}
+fn note_all(last: &mut HashMap<String, Value>) {
+    for (id, s) in reg_snapshot() {
+        let n = notes_of(&s);
+        if last.get(&id) == Some(&n) { continue; }
+        if let Some(Way::Kept(l, _)) = s.way.lock().as_ref() { l.note(&n); }
+        last.insert(id, n);
+    }
+}
+/// The notes are kept up to date, so that a Relay that crashed finds its sessions too.
+fn start_notes() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| { std::thread::spawn(|| { let mut last = HashMap::new(); loop { std::thread::sleep(Duration::from_secs(2)); if !STAY.load(Ordering::SeqCst) { note_all(&mut last); } } }); });
 }
 
 /// App quit: no exit reports, every MCP server down, every PTY's process tree killed.
 pub fn shutdown() {
     APP_QUITTING.store(true, Ordering::SeqCst);
+    let stay = STAY.load(Ordering::SeqCst);
+    if stay {
+        note_all(&mut HashMap::new());
+        for (_, s) in reg_snapshot() { if let Some(Way::Kept(l, _)) = s.way.lock().as_ref() { l.leave(); } }
+    }
     mcp::shutdown_all();
-    let live: Vec<Arc<Session>> = reg_snapshot().into_iter().map(|(_, s)| s).filter(|s| !s.st.lock().exited).collect();
+    // only what lives in Relay itself ends with it then
+    let live: Vec<Arc<Session>> = reg_snapshot().into_iter().map(|(_, s)| s).filter(|s| !s.st.lock().exited && !(stay && matches!(*s.way.lock(), Some(Way::Kept(..))))).collect();
     let handles: Vec<_> = live.into_iter().map(|s| std::thread::spawn(move || s.kill())).collect();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     for h in handles {
@@ -1243,6 +1367,7 @@ pub fn handle(ch: &str, a: &Args) -> Option<R> {
         }
         "stop-session" => ok(stop_session(&a.str(0))),
         "get-active-sessions" => ok(active_sessions()),
+        "rl-running-on" => ok(running_on()),
         "get-active-terminals" => ok(active_terminals()),
         "get-shell-profiles" => ok(shell::refresh_shell_profiles()),
         "rl-shutdown-set" => ok(peers::set_armed(a.bool(0))),

@@ -52,6 +52,9 @@ struct Again {
     next: Option<Instant>,
     saved: Value,
     changed: Option<Instant>,
+    /// what ran on while Relay restarted, and what was written but not sent
+    kept: Vec<Value>,
+    unsent: Value,
 }
 fn ids_of(v: &Value) -> Vec<String> { v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() }
 /// What starts Claude in the mode its screen showed.
@@ -61,7 +64,7 @@ fn mode_opts(seen: Option<&str>) -> Map<String, Value> {
 }
 /// Whether process `pid` is a Relay that is still open.
 #[cfg(windows)]
-fn relay_runs(pid: u32) -> bool {
+pub fn relay_runs(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
     if pid == 0 { return false; }
     unsafe {
@@ -76,7 +79,7 @@ fn relay_runs(pid: u32) -> bool {
     }
 }
 #[cfg(not(windows))]
-fn relay_runs(pid: u32) -> bool {
+pub fn relay_runs(pid: u32) -> bool {
     if pid == 0 { return false; }
     let out = std::process::Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output();
     out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().rsplit('/').next().is_some_and(|f| f.to_lowercase().starts_with("relay")))
@@ -115,6 +118,8 @@ pub struct Relay {
     folders: Vec<(String, Vec<Sess>)>,
     /// the page on screen, and the slide from the one before it
     seen: Option<(String, Mode)>,
+    /// for the back and forward buttons of a mouse
+    trail: super::trail::Trail<(String, Mode)>,
     swipe: Option<Swipe>,
     /// sessions from top to bottom of the sidebar: a lower one comes in from the right
     listed: Vec<String>,
@@ -176,6 +181,8 @@ pub struct Relay {
     held: Option<String>,
     /// Where it would land: the group, and before which of its sessions.
     aim: Option<(String, usize)>,
+    /// It is over the open chat instead: let go there, it is attached.
+    over_chat: bool,
     /// The sessions of each group as they are listed.
     groups: HashMap<String, Vec<String>>,
     /// The project being dragged, the place it would get, and the projects as they are listed.
@@ -416,9 +423,9 @@ impl Relay {
             }
         }).detach();
         let mut me = Self {
-            placed: HashMap::new(), folders: vec![], seen: None, swipe: None, listed: vec![], pending: vec![], open: HashMap::new(), active: None, live: HashSet::new(), busy: HashSet::new(), attention: HashSet::new(), order: HashMap::new(),
+            placed: HashMap::new(), folders: vec![], seen: None, trail: Default::default(), swipe: None, listed: vec![], pending: vec![], open: HashMap::new(), active: None, live: HashSet::new(), busy: HashSet::new(), attention: HashSet::new(), order: HashMap::new(),
             closed_secs: HashSet::new(), expanded: HashSet::new(), modes: HashMap::new(), mode: Mode::Split, meters: vec![], search, hits: HashSet::new(), search_no: 0, update: Value::Null, composer, drafts: HashMap::new(), files: HashMap::new(),
-            rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
+            over_chat: false, rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
         };
         me.restore_prefs(cx);
         me.load(cx);
@@ -452,7 +459,12 @@ impl Relay {
             // the sessions that were running when Relay closed
             let Ok(job) = this.update(cx, |_, cx| ask(cx, "get-setting", vec![json!("nativeRunning")])) else { return };
             let was = job.await;
-            let _ = this.update(cx, |t, _| {
+            let Ok((on_job, unsent)) = this.update(cx, |_, cx| (ask(cx, "rl-running-on", vec![]), ask(cx, "get-setting", vec![json!("nativeUnsent")]))) else { return };
+            let (kept, unsent) = (on_job.await, unsent.await);
+            let _ = this.update(cx, |t, cx| {
+                t.again.kept = kept.as_array().cloned().unwrap_or_default();
+                if unsent.is_object() { ask(cx, "set-setting", vec![json!("nativeUnsent"), Value::Null]).detach(); }
+                t.again.unsent = unsent;
                 t.again.saved = was.clone();
                 if on { t.again.left = ids_of(&was["ids"]); t.again.front = was["active"].as_str().map(String::from); }
                 t.again.owner = was["pid"].as_u64().unwrap_or(0) as u32;
@@ -476,6 +488,7 @@ impl Relay {
             PageEvent::Say(s) => t.say(s.clone(), cx),
             PageEvent::Look(l) => { if let Some(m) = mode_of(l["openIn"].as_str()).filter(|_| l["openIn"] != t.look["openIn"]) { t.mode = m; } t.look = l.clone(); }
             PageEvent::Changed => t.load(cx),
+            PageEvent::Restart(how) => t.restart_relay(how, cx),
             PageEvent::Session(id) => { t.page = None; t.open_session(id.clone(), window, cx); }
             PageEvent::Start { dir, project, text } => {
                 t.page = None;
@@ -562,7 +575,7 @@ impl Relay {
     fn event(&mut self, ch: &str, a: Vec<Value>, window: &mut Window, cx: &mut Context<Self>) {
         let st = |i: usize| a.get(i).and_then(|x| x.as_str()).unwrap_or("").to_string();
         match ch {
-            "terminal-data" => if let (Some(o), Some(d)) = (self.open.get(&st(0)), a.get(1).and_then(|d| d.as_str())) { o.term.update(cx, |t, cx| t.feed(d, cx)); },
+            "terminal-data" => if let (Some(o), Some(d)) = (self.open.get(&st(0)), a.get(1).and_then(|d| d.as_str())) { o.term.update(cx, |t, cx| match (a.get(2).and_then(|s| s[0].as_u64()), a.get(2).and_then(|s| s[1].as_u64())) { (Some(c), Some(r)) => t.replay(d, c as usize, r as usize, cx), _ => t.feed(d, cx) }); },
             "cli-busy-state" => { if a.get(1).is_some_and(crate::util::truthy) { self.busy.insert(st(0)); self.attention.remove(&st(0)); } else { self.busy.remove(&st(0)); } cx.notify(); }
             "terminal-notification" => {
                 match st(2).as_str() { "attention" => { self.attention.insert(st(0)); } "idle" => { self.busy.remove(&st(0)); } _ => {} }
@@ -598,6 +611,7 @@ impl Relay {
                     "update-downloaded" => self.update = json!({ "state": "ready", "version": v }),
                     "update-not-available" => self.update = json!({ "state": "none" }),
                     "error" => self.update = json!({ "state": "error" }),
+                    "in-place" => self.update = json!({ "state": "in-place" }),
                     _ => {}
                 }
                 if let Some(p) = &self.page { let u = self.update.clone(); p.0.update(cx, |p, cx| { p.update = u; cx.notify(); }); }
@@ -606,6 +620,8 @@ impl Relay {
             "projects-changed" => self.load(cx),
             "rl-shutdown-state" => { self.power = a.into_iter().next().unwrap_or(Value::Null); cx.notify(); }
             "app-quit" => window.remove_window(),
+            #[cfg(feature = "testing")]
+            "test-restart" => self.restart_relay("rl-restart", cx),
             _ => {}
         }
     }
@@ -625,6 +641,7 @@ impl Relay {
         if let Some(v) = self.files.remove(old) { self.files.insert(new.into(), v); }
         if self.active.as_deref() == Some(old) { self.active = Some(new.into()); }
         if let Some(v) = self.seen.as_mut().filter(|v| v.0 == old) { v.0 = new.into(); }
+        self.trail.each(|v| if v.0 == old { v.0 = new.into(); });
         self.load(cx);
         cx.notify();
     }
@@ -703,6 +720,26 @@ impl Relay {
             if let Some(o) = self.open.get(id) { o.chat.update(cx, |c, _| c.back()); }
         }
         self.attention.remove(id);
+        self.focus_input(window, cx);
+        cx.notify();
+    }
+    /// The buttons at the side of the mouse. Back first closes what is open on top.
+    fn walk(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let top = self.watch.is_some() || self.zoom.is_some() || self.reading.is_some() || self.ask.is_some() || self.drop.is_some() || self.fresh.is_some() || self.page.is_some();
+        if top {
+            if !back { return; }
+            if self.watch.is_some() { self.unwatch(cx); }
+            else if self.zoom.is_some() || self.reading.is_some() || self.ask.is_some() || self.drop.is_some() { (self.zoom, self.reading, self.ask) = (None, None, None); self.close_drop(cx); }
+            else if self.fresh.is_some() { self.fresh = None; }
+            else if let Some(p) = self.page.as_ref().map(|p| p.0.clone()) { p.update(cx, |p, cx| p.close(cx)); }
+            return cx.notify();
+        }
+        // only what is still open: this never starts a session
+        let Some((id, mode)) = self.trail.go(back, |v| self.open.contains_key(&v.0)) else { return };
+        if let Some(o) = self.open.get_mut(&id) { o.early = Early::Skip; }
+        self.modes.insert(id.clone(), mode);
+        self.show(&id, window, cx);
+        self.save_prefs(cx);
         self.focus_input(window, cx);
         cx.notify();
     }
@@ -816,8 +853,58 @@ impl Relay {
         self.start(sess, false, Map::new(), cx);
     }
     /// Continues the sessions that were running last time, one after the other, and remembers which ones run now.
+    /// The sessions that ran on: they are open again as they were.
+    fn take_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let unsent = self.again.unsent.take();
+        for k in std::mem::take(&mut self.again.kept) {
+            let g = |x: &str| k[x].as_str().unwrap_or("").to_string();
+            let id = g("id");
+            self.again.left.retain(|l| *l != id);
+            if self.open.contains_key(&id) { continue; }
+            let sess = self.find(&id).unwrap_or_else(|| {
+                let shell = k["shell"] == true;
+                let s = Sess { id: id.clone(), title: if shell { "Terminal" } else { "New session" }.into(), dir: g("dir"), runtime: if g("runtime").is_empty() { "claude".into() } else { g("runtime") }, modified: now_ms(), shell, ..Default::default() };
+                self.pending.push(s.clone());
+                s
+            });
+            log::info!("[reopen] {id} ran on");
+            self.mount(sess.clone(), window, cx);
+            if k["busy"] == true { self.busy.insert(id.clone()); }
+            if k["attention"] == true { self.attention.insert(id.clone()); }
+            let u = &unsent[&id];
+            if u.is_object() {
+                self.drafts.insert(id.clone(), u["text"].as_str().unwrap_or("").into());
+                self.files.insert(id.clone(), ids_of(&u["files"]));
+                if let Some(o) = self.open.get_mut(&id) { o.had = (u["had"].as_str().unwrap_or("").into(), ids_of(&u["pastes"])); }
+            }
+            self.start(sess, false, Map::new(), cx);
+            if self.active.is_none() && self.again.saved["active"] == id.as_str() { self.show(&id, window, cx); }
+            cx.notify();
+        }
+    }
+    /// Closes and opens Relay (`updater-install`: with the new version); the sessions run on.
+    pub fn restart_relay(&mut self, how: &'static str, cx: &mut Context<Self>) {
+        let mut unsent = Map::new();
+        for (id, o) in self.open.iter().filter(|(_, o)| o.closed.is_none()) {
+            let text = if self.active.as_ref() == Some(id) { self.composer.read(cx).value().to_string() } else { self.drafts.get(id).cloned().unwrap_or_default() };
+            let files = self.files.get(id).cloned().unwrap_or_default();
+            if text.is_empty() && files.is_empty() && o.had.0.is_empty() { continue; }
+            unsent.insert(id.clone(), json!({ "text": text, "files": files, "had": o.had.0, "pastes": o.had.1 }));
+        }
+        let mut now = self.again.saved.clone();
+        now["active"] = json!(self.active);
+        let jobs = [ask(cx, "set-setting", vec![json!("nativeUnsent"), Value::Object(unsent)]), ask(cx, "set-setting", vec![json!("nativeRunning"), now])];
+        self.say("Restarting. Your sessions keep running", cx);
+        cx.spawn(async move |this, cx| {
+            for j in jobs { j.await; }
+            let Ok(job) = this.update(cx, |_, cx| ask(cx, how, vec![])) else { return };
+            let r = job.await;
+            if let Some(e) = r["error"].as_str().map(String::from) { let _ = this.update(cx, |t, cx| t.say(e, cx)); }
+        }).detach();
+    }
     fn run_again(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
         if !self.again.ready || !self.loaded || n % 5 != 0 { return; }
+        self.take_kept(window, cx);
         if !self.again.left.is_empty() && self.again.next.is_none_or(|at| at <= Instant::now()) {
             // the Relay that ran them can still be closing; if it stays open they are its sessions
             if self.again.owner != std::process::id() && relay_runs(self.again.owner) {
@@ -1076,9 +1163,9 @@ impl Relay {
         }
         self.files.remove(&id);
         self.composer.update(cx, |c, cx| c.set_value("", window, cx));
-        let shown = if body.is_empty() { files.iter().filter(|f| super::pasted::text_of(f).is_none()).map(|f| last_seg(f)).collect::<Vec<_>>().join(", ") } else { body.clone() };
         let pastes = files.iter().filter_map(|f| super::pasted::text_of(f)).map(|t| t.to_string().into()).collect();
-        o.chat.update(cx, |c, cx| c.sent(shown, pastes, cx));
+        let real = files.iter().filter(|f| super::pasted::text_of(f).is_none()).cloned().collect();
+        o.chat.update(cx, |c, cx| c.sent(body.clone(), pastes, real, cx));
         o.term.update(cx, |t, cx| t.scroll_to_bottom(cx));
         let (typing, taken) = (Typing::new(&o.typing), o.taken.clone());
         cx.spawn_in(window, async move |this, cx| {
@@ -1120,6 +1207,11 @@ impl Relay {
             // each file goes in as its own paste of its path; line breaks inside a paste don't send
             let paste = |v: &str| format!("\x1b[200~{}\x1b[201~", v.replace("\x1b[201~", "").replace('\n', "\r"));
             let gap = if files.is_empty() { 150 } else { 350 };
+            // attached sessions as they are now, not as they were when you dropped them here
+            for f in &files {
+                let Some((from, _)) = crate::m_transcript::share::of(f) else { continue };
+                if let Ok(job) = this.update(&mut cx.clone(), |_, cx| ask(cx, "rl-share-session", vec![json!(from), json!(f)])) { job.await; }
+            }
             for f in &files {
                 let t = super::pasted::text_of(f).unwrap_or(f);
                 put(paste(t)); wait(gap + (t.len() as u64 / 100).min(2500)).await; put(" ".into()); wait(gap).await;
@@ -1159,6 +1251,35 @@ impl Relay {
         let l = self.files.entry(id).or_default();
         for p in paths { if l.len() < 12 && !l.contains(&p) { l.push(p); } }
         cx.notify();
+    }
+    /// The chat of another session goes along with the message, as a file the agent can read.
+    fn attach_session(&mut self, c: &Carried, cx: &mut Context<Self>) {
+        (self.held, self.aim, self.over_chat) = (None, None, false);
+        cx.notify();
+        let Some(to) = self.active.clone().filter(|_| self.cant_attach(&c.id).is_none()) else { return };
+        let job = ask(cx, "rl-share-session", vec![json!(c.id), json!("")]);
+        cx.spawn(async move |this, cx| {
+            let r = job.await;
+            let _ = this.update(cx, |t, cx| {
+                let Some(p) = r["path"].as_str().map(String::from) else { return t.say(r["error"].as_str().unwrap_or("The session could not be attached").to_string(), cx) };
+                // without a message box in sight it goes where you write: into the terminal
+                let shown = t.active.as_ref() == Some(&to);
+                if let Some(o) = t.open.get(&to).filter(|o| shown && !t.mode().panes().1 && o.up && o.closed.is_none()) {
+                    if screen_state(&o.term.read(cx).screen()) != Screen::Ready { return t.say("Finish or close the open panel first", cx); }
+                    o.term.update(cx, |x, _| x.paste(&format!("{p} ")));
+                    return;
+                }
+                let l = t.files.entry(to.clone()).or_default();
+                if l.len() < 12 && !l.contains(&p) { l.push(p); }
+                cx.notify();
+            });
+        }).detach();
+    }
+    /// Why the session that is dragged can't be attached to the open one.
+    fn cant_attach(&self, id: &str) -> Option<&'static str> {
+        let shell = |id: &str| self.find(id).is_some_and(|s| s.shell);
+        if self.active.as_deref() == Some(id) { Some("This is the chat you are in") } else if shell(id) { Some("A terminal has no chat to attach") }
+        else if self.active.as_deref().is_some_and(shell) { Some("Sessions can only be attached to a chat") } else { None }
     }
     fn pick_files(&mut self, cx: &mut Context<Self>) {
         let job = ask(cx, "cl-pick-files", vec![]);
@@ -1245,7 +1366,8 @@ impl Relay {
         let id = self.active.clone()?;
         if let Some(p) = self.picked.get(&(id.clone(), what)).filter(|p| p.1.elapsed() < Duration::from_secs(30)) { return Some(p.0.clone()); }
         let t = &self.open.get(&id)?.chat.read(cx).thread;
-        match what { "model" => t.model.as_deref().filter(|m| !m.is_empty()).map(model_name), "effort" => t.effort.clone(), "mode" => kit::mode(&self.rows(&id, cx)).map(String::from), _ => None }
+        let new = |of: fn((Option<String>, Option<String>)) -> Option<String>| if t.model.as_deref().is_none_or(str::is_empty) { of(kit::first_choice(&self.rows(&id, cx))) } else { None };
+        match what { "model" => t.model.as_deref().filter(|m| !m.is_empty()).map(model_name).or_else(|| new(|f| f.0)), "effort" => t.effort.clone().or_else(|| new(|f| f.1)), "mode" => kit::mode(&self.rows(&id, cx)).map(String::from), _ => None }
     }
     /// How long the "+" buttons still move from where they last turned around.
     fn plus_len(&self) -> Duration { Duration::from_millis(1 + if self.plus { bricks::ALL - self.plus_from } else { self.plus_from / bricks::BACK } as u64) }
@@ -1860,8 +1982,8 @@ impl Relay {
                 .on_drag_move::<Carried>(cx.listener(|t, e: &DragMoveEvent<Carried>, _, cx| t.drag_list(e, cx))).on_drop(cx.listener(|t, c: &Carried, window, cx| t.dropped(c, window, cx)))
                 .on_drag_move::<CarriedDir>(cx.listener(|t, e: &DragMoveEvent<CarriedDir>, _, cx| t.drag_dir(e, cx))).on_drop(cx.listener(|t, c: &CarriedDir, _, cx| t.dropped_dir(c, cx))).px(px(12.)).pb(px(18.)).children(out)
                 .children(none.then(|| div().p(px(12.)).text_color(theme::t3()).child(if q.is_empty() { "No sessions yet. Press + to start one.".to_string() } else { format!("No session matches \"{q}\".") }))))
-            .children((self.update["state"] == "ready").then(|| div().id("update-ready").mx(px(16.)).mb(px(12.)).p(px(12.)).rounded(px(6.)).bg(theme::plate2()).cursor_pointer().hover(|s| s.bg(theme::plate3())).child(div().text_color(theme::t1()).child("Update ready")).child(div().text_size(px(14.)).text_color(theme::t3()).child(format!("Click to restart into {}", self.update["version"].as_str().unwrap_or("it"))))
-                .on_click(cx.listener(|t, _, _, cx| t.confirm("Restart and update?", "Running sessions stop. You can continue them afterwards.", "Restart", |_, _, cx| ask(cx, "updater-install", vec![]).detach(), cx)))))
+            .children(matches!(self.update["state"].as_str(), Some("ready" | "in-place")).then(|| div().id("update-ready").mx(px(16.)).mb(px(12.)).p(px(12.)).rounded(px(6.)).bg(theme::plate2()).cursor_pointer().hover(|s| s.bg(theme::plate3())).child(div().text_color(theme::t1()).child("Update ready")).child(div().text_size(px(14.)).text_color(theme::t3()).child("Click to restart. Your sessions keep running"))
+                .on_click(cx.listener(|t, _, _, cx| t.restart_relay(if t.update["state"] == "ready" { "updater-install" } else { "rl-restart" }, cx)))))
             .children((!self.meters.is_empty()).then(|| div().p(px(20.)).pt(px(16.)).border_t_1().border_color(theme::line()).flex().flex_col().gap(px(14.)).children(self.meters.iter().map(|m| {
                 let full = m.pct >= 100.;
                 div().child(div().flex().items_center().gap(px(8.)).label(px(15.)).text_color(theme::t1()).child(theme::up(&m.name))
@@ -2000,8 +2122,10 @@ impl Relay {
         self.picked.retain(|_, v| v.1.elapsed() < Duration::from_secs(30));
         let just = |w: &'static str| self.picked.get(&(id.clone(), w)).map(|v| v.0.clone());
         let raw = chat.as_ref().and_then(|c| c.0.clone()).unwrap_or_default();
-        let model = just("model").or((!raw.is_empty()).then(|| model_name(&raw)));
-        let effort = just("effort").or(chat.as_ref().and_then(|c| c.1.clone()));
+        // nothing sent yet, so nothing saved: Claude's screen says it
+        let first = if raw.is_empty() { kit::first_choice(&rows) } else { Default::default() };
+        let model = just("model").or((!raw.is_empty()).then(|| model_name(&raw))).or(first.0);
+        let effort = just("effort").or(chat.as_ref().and_then(|c| c.1.clone())).or(first.1);
         let used = self.open.get(&id).map(|o| o.chat.read(cx).thread.ctx).unwrap_or(0);
         // a test session never talked to Claude: show the buttons it would have
         #[cfg(feature = "testing")]
@@ -2116,7 +2240,7 @@ impl Relay {
             .children((starting || working).then(|| div().absolute().top(px(-1.)).left(px(6.)).right(px(6.)).h(px(2.)).overflow_hidden().child(div().absolute().h_full().w(relative(0.25)).flex()
                 // only along the straight part of the edge, and soft at both ends: the corners are round
                 .children([(0., 1.), (1., 0.)].map(|(a, b)| div().h_full().flex_1().bg(linear_gradient(90., linear_color_stop(theme::accent().opacity(a), 0.), linear_color_stop(theme::accent().opacity(b), 1.))))).with_animation("run", Animation::new(Duration::from_millis(1300)).repeat().with_easing(ease_in_out), |d, t| d.left(relative(t * 1.25 - 0.25)).opacity((t * std::f32::consts::PI).sin().max(0.))))))
-            .children((!files.is_empty()).then(|| div().flex().flex_wrap().gap(px(8.)).pb(px(8.)).children(files.iter().enumerate().map(|(k, f)| {
+            .children((!files.is_empty()).then(|| { let window_of = self.window; div().flex().flex_wrap().gap(px(8.)).pb(px(8.)).children(files.iter().enumerate().map(|(k, f)| {
                 if let Some(text) = super::pasted::text_of(f) {
                     let text: SharedString = text.to_string().into();
                     let group = SharedString::from(format!("paste {k}"));
@@ -2124,11 +2248,19 @@ impl Relay {
                         .child(div().id("drop").absolute().top(px(5.)).right(px(5.)).size(px(20.)).flex().items_center().justify_center().rounded(px(4.)).bg(theme::plate3()).child(Self::icon("x", 10., theme::t1()))
                             .on_click(cx.listener(move |t, _, _, cx| { cx.stop_propagation(); if let Some(l) = t.active.clone().and_then(|a| t.files.get_mut(&a)) { if k < l.len() { l.remove(k); } } cx.notify(); })));
                 }
-                let pic = super::chat::is_image(f);
-                div().id(("att", k)).relative().h(px(52.)).rounded(px(5.)).bg(theme::plate2()).flex().items_center().gap(px(8.)).px(px(8.)).cursor_pointer()
-                    .map(|d| if pic { d.child(img(std::path::PathBuf::from(f)).h(px(40.)).max_w(px(80.)).rounded(px(3.))) } else { d.child(Self::icon("file", 15., theme::t3())).child(last_seg(f)) })
-                    .child(Self::icon("x", 12., theme::t3())).on_click(cx.listener(move |t, _, _, cx| { if let Some(a) = t.active.clone() { if let Some(l) = t.files.get_mut(&a) { if k < l.len() { l.remove(k); } } } cx.notify(); }))
-            }))))
+                let (pic, path) = (super::chat::is_image(f), f.clone());
+                let (icon, name) = super::chat::file_look(f);
+                div().id(("att", k)).relative().h(px(52.)).rounded(px(5.)).bg(theme::plate2()).hover(|s| s.bg(theme::plate3())).flex().items_center().gap(px(8.)).px(px(8.)).cursor_pointer()
+                    .map(|d| if pic { d.child(img(std::path::PathBuf::from(f)).h(px(40.)).max_w(px(80.)).rounded(px(3.))) } else { d.child(Self::icon(icon, 15., theme::t3())).child(div().max_w(px(260.)).truncate().child(name)) })
+                    .on_click(cx.listener(move |t, _, window, cx| t.open_path(path.clone(), window, cx)))
+                    .context_menu({
+                        let (me, f, at) = (cx.entity(), f.clone(), window_of);
+                        move |m, _, _| { let me = me.clone(); super::files::path_menu(m, f.clone(), move |d, p, cx| { let me = me.clone(); cx.defer(move |cx| { let _ = at.update(cx, |_, window, cx| me.update(cx, |t, cx| t.path_do(d, p, window, cx))); }); }) }
+                    })
+                    // only the cross takes it away
+                    .child(div().id("drop").flex_none().size(px(24.)).flex().items_center().justify_center().rounded(px(4.)).hover(|s| s.bg(theme::line2())).child(Self::icon("x", 12., theme::t3()))
+                        .on_click(cx.listener(move |t, _, _, cx| { cx.stop_propagation(); if let Some(l) = t.active.clone().and_then(|a| t.files.get_mut(&a)) { if k < l.len() { l.remove(k); } } cx.notify(); })))
+            })) }))
             .children(self.to.as_ref().filter(|t| t.0 == id).map(|(_, a)| div().flex().pb(px(6.)).child(div().id("to").h(px(24.)).max_w_full().px(px(8.)).flex().items_center().gap(px(7.)).rounded(px(4.)).bg(theme::plate2()).cursor_pointer().hover(|s| s.bg(theme::plate3()))
                 .child(div().flex_none().label(px(13.)).text_color(theme::accent()).child(theme::up("To agent"))).child(div().min_w_0().truncate().text_size(px(14.)).text_color(theme::t1()).child(a.desc.clone())).child(Self::icon("x", 10., theme::t3()))
                 .on_click(cx.listener(|t, _, window, cx| t.talk_to(None, window, cx))))))
@@ -2221,8 +2353,18 @@ impl Relay {
         let right = talks.then(|| div().relative().h_full().left(talk_x).map(|d| if side.is_some() { d.flex_none().w(relative(self.chat_w)).border_l_1().border_color(theme::line()) } else { d.flex_1().min_w_0() })
             .child(talk(self, cover_talk, cx))
             .children(side.map(|_| div().id("split-grip").absolute().top_0().left(px(-4.)).w(px(8.)).h_full().cursor_col_resize().on_mouse_down(MouseButton::Left, cx.listener(|t, _, _, cx| { t.drag = Some(Drag::Split); cx.notify(); })))));
+        // a session from the list is held over it
+        let landing = self.held.clone().filter(|_| self.over_chat && cx.has_active_drag()).map(|h| {
+            let no = self.cant_attach(&h);
+            div().id("landing").absolute().inset_0().occlude().p(px(14.)).bg(theme::void().opacity(0.8)).on_drop(cx.listener(|t, c: &Carried, _, cx| t.attach_session(c, cx)))
+                .child(div().size_full().rounded(px(6.)).border_2().border_color(if no.is_some() { theme::line2() } else { theme::accent() }).flex().flex_col().items_center().justify_center().gap(px(12.))
+                    .child(Self::icon("chat", 26., if no.is_some() { theme::t4() } else { theme::accent() }))
+                    .child(div().heading(px(22.)).text_color(if no.is_some() { theme::t3() } else { theme::t1() }).child(theme::up(no.unwrap_or("Attach this session")))))
+        });
         let body = div().relative().left(page_x).size_full().flex().children(left).children(right);
-        div().size_full().flex().flex_col().child(head).child(div().relative().flex_1().min_h_0().overflow_hidden().border_t_1().border_color(theme::line()).children(out_page).child(body).children(out_side).children(out_talk)).into_any_element()
+        div().size_full().flex().flex_col().child(head).child(div().relative().flex_1().min_h_0().overflow_hidden().border_t_1().border_color(theme::line())
+            .on_drag_move::<Carried>(cx.listener(|t, e: &DragMoveEvent<Carried>, _, cx| { let o = e.bounds.contains(&e.event.position); if o != t.over_chat { t.over_chat = o; cx.notify(); } }))
+            .children(out_page).child(body).children(out_side).children(out_talk).children(landing)).into_any_element()
     }
     /// A page, or the part of one, that is sliding out: only to look at.
     /// What slides out. `talks`: with its chat; without when the chat stays on screen, since one list can't be laid out at two widths at once.
@@ -2351,6 +2493,7 @@ impl Render for Relay {
         let id = self.active.clone().filter(|a| self.open.contains_key(a));
         let now = id.clone().map(|i| { let shell = self.open[&i].sess.shell; (i, if shell { Mode::Terminal } else { self.mode() }) });
         self.swiping(now, window, cx);
+        if let Some(i) = &id { self.trail.seen(&(i.clone(), self.own_mode())); }
         // another session: its whole page pushes the old one out
         let (mut main_x, mut old) = (px(0.), None);
         if let Some(w) = self.swipe.as_ref().filter(|w| !w.from.as_ref().is_some_and(|f| Some(&f.0) == id.as_ref())) {
@@ -2385,6 +2528,14 @@ impl Render for Relay {
                 cx.notify();
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|t, _, _, cx| if t.drag.take().is_some() { t.save_prefs(cx); }))
+            .child({
+                let me = cx.entity();
+                // wherever the pointer is, also over the terminal and what lies on top
+                canvas(|_, _, _| {}, move |_, _, window, _| window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| if let (DispatchPhase::Capture, MouseButton::Navigate(d)) = (phase, e.button) {
+                    cx.stop_propagation();
+                    me.update(cx, |t, cx| t.walk(d == NavigationDirection::Back, window, cx));
+                })).absolute().size_0()
+            })
             .on_drop(cx.listener(|t, p: &ExternalPaths, _, cx| t.attach(p.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect(), cx)))
             .child(div().flex_none().h(px(44.)).flex().items_center().border_b_1().border_color(theme::line())
                 .child(div().id("bar").flex_1().h_full().flex().items_center().gap(px(10.)).pl(lights).window_control_area(WindowControlArea::Drag)

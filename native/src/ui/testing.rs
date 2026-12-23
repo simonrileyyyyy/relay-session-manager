@@ -37,7 +37,7 @@ fn run(line: &str, window: &mut Window, cx: &mut App) -> String {
         "size" => format!("{:?} scale {}", window.viewport_size(), window.scale_factor()),
         "move" => { window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx); "ok".into() }
         "click" => {
-            let button = if rest.ends_with("right") { MouseButton::Right } else { MouseButton::Left };
+            let button = if rest.ends_with("right") { MouseButton::Right } else if rest.ends_with("back") { MouseButton::Navigate(NavigationDirection::Back) } else if rest.ends_with("forward") { MouseButton::Navigate(NavigationDirection::Forward) } else { MouseButton::Left };
             window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
             window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }), cx);
             window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers, click_count: 1 }), cx);
@@ -64,6 +64,8 @@ fn run(line: &str, window: &mut Window, cx: &mut App) -> String {
         "text" => { for c in rest.chars() { if let Ok(k) = key(&if c == ' ' { "space".to_string() } else { c.to_string() }) { window.dispatch_keystroke(k, cx); } } "ok".into() }
         // an event as the backend would send it: emit <channel> <json list>
         "emit" => match rest.split_once(' ').and_then(|(c, j)| Some((c, serde_json::from_str::<serde_json::Value>(j).ok()?))) { Some((c, v)) => { crate::util::emit(c, v); "ok".into() } None => "bad event".into() },
+        "restart" => { crate::util::emit("test-restart", serde_json::json!([])); "ok".into() }
+        "quit" => { crate::util::quit(); "ok".into() }
         _ => "unknown".into(),
     }
 }

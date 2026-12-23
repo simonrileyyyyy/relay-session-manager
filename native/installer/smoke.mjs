@@ -23,7 +23,7 @@ fs.writeFileSync(path.join(store, id + '.jsonl'), [
 // a stand-in for claude: a box to type in
 const cli = path.join(home, '.local', 'bin'); fs.mkdirSync(cli, { recursive: true });
 fs.writeFileSync(path.join(cli, 'claude'), `#!${process.execPath}
-const L='\\u2500'.repeat(80);let b='',said=[];const draw=()=>process.stdout.write('\\x1b[2J\\x1b[HClaude Code (stand-in)\\r\\n'+said.map(s=>'> '+s+'\\r\\n').join('')+L+'\\r\\n\\u276f '+b+'\\r\\n'+L+'\\r\\n  ? for shortcuts\\r\\n\\x1b['+(said.length+3)+';'+(b.length+3)+'H');
+require('fs').writeFileSync(require('path').join(process.env.HOME,'claude.pid'),String(process.pid));const L='\\u2500'.repeat(80);let b='',said=[];const draw=()=>process.stdout.write('\\x1b[2J\\x1b[HClaude Code (stand-in)\\r\\n'+said.map(s=>'> '+s+'\\r\\n').join('')+L+'\\r\\n\\u276f '+b+'\\r\\n'+L+'\\r\\n  ? for shortcuts\\r\\n\\x1b['+(said.length+3)+';'+(b.length+3)+'H');
 process.stdin.setRawMode(true);process.stdin.on('data',d=>{for(const c of d.toString().replace(/\\x1b\\[[0-9;?]*[~a-zA-Z]/g,'')){if(c=='\\r'){said.push(b);b=''}else if(c=='\\x03')process.exit();else if(c=='\\x15')b='';else if(c=='\\x7f')b=b.slice(0,-1);else if(c>=' ')b+=c}draw()});draw();
 `, { mode: 0o755 });
 for (const f of ['.zprofile', '.zshrc', '.bash_profile', '.bashrc', '.profile']) fs.writeFileSync(path.join(home, f), `export PATH="${cli}:$PATH"\n`);
@@ -36,11 +36,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const screen = n => { try { execSync(process.platform === 'darwin' ? `screencapture -x "${out}/${n}.png"` : `import -window root "${out}/${n}.png"`, { env: process.env }); } catch (e) { console.log('no screenshot', n); } };
 let bad = [];
 const ok = (what, yes) => { console.log(yes ? 'ok  ' : 'BAD ', what); if (!yes) bad.push(what); };
-let c;
-for (let i = 0; i < 60 && !c && !gone; i++) { await sleep(500); c = await new Promise(r => { const s = net.connect(9351, '127.0.0.1', () => r(s)); s.on('error', () => r(null)); }); }
+const join = async () => { let s; for (let i = 0; i < 60 && !s && !gone; i++) { await sleep(500); s = await new Promise(r => { const s = net.connect(9351, '127.0.0.1', () => r(s)); s.on('error', () => r(null)); }); } return s; };
+let c = await join();
 ok('starts', !!c); console.log('after', Date.now() - t0, 'ms', gone ?? '');
 if (c) {
-  let buf = '', wait; c.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); wait?.(l); } }); c.on('error', () => {}); c.on('close', () => wait?.('closed'));
+  let buf = '', wait; const hear = () => { buf = ''; c.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); wait?.(l); } }); c.on('error', () => {}); c.on('close', () => wait?.('closed')); }; hear();
   const run = async a => { if (gone) return gone; const r = new Promise(r => wait = r); c.write(a + '\n'); const o = await Promise.race([r, sleep(15000).then(() => 'no answer')]); if (o !== 'ok') console.log(a, '=>', o); return o; };
   // Linux can't draw into a picture; there it is taken from the screen
   const shot = async n => {
@@ -63,6 +63,22 @@ if (c) {
   await run('click 258 79'); await sleep(2000); await shot('8-settings'); screen('screen-3');
   await run('key escape'); await sleep(500);
   ok('still open', !gone);
+  // Relay restarts, what runs in it does not
+  const pid = +fs.readFileSync(path.join(home, 'claude.pid'), 'utf8');
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  ok('the agent runs', alive());
+  await run('click 120 158'); await run(`click ${w - 398} 89`); await sleep(800); await run(`click ${w - 500} ${h - 95}`); await run('text not sent yet'); await sleep(1500);
+  c.write('restart\n');
+  for (let i = 0; i < 40 && !gone; i++) await sleep(500);
+  ok('closed to restart', !!gone); gone = null;
+  c = await join(); ok('open again', !!c);
+  if (c) {
+    hear(); await sleep(6000); await shot('9-restarted'); await run(`click ${w - 282} 89`); await sleep(2000); await shot('9-terminal');
+    ok('the agent ran on', alive() && fs.readFileSync(path.join(home, 'claude.pid'), 'utf8') == pid);
+    ok('and Relay has it', fs.readFileSync(path.join(home, '.relay-native', 'logs', 'main.log'), 'utf8').includes('[reopen] ' + id + ' ran on'));
+    c.write('quit\n'); await sleep(5000);
+    ok('closing stops it', !alive());
+  }
 }
 app.kill('SIGTERM'); await sleep(1500); if (!gone) app.kill('SIGKILL');
 const logs = path.join(home, '.relay-native', 'logs'); if (fs.existsSync(logs)) fs.cpSync(logs, path.join(out, 'logs'), { recursive: true });

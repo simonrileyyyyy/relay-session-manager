@@ -20,7 +20,8 @@ pub struct Shell { pub id: String, pub what: String, pub file: String, pub since
 pub struct Step { pub tool: String, pub cat: &'static str, pub what: String, pub diff: Vec<(bool, String)>, pub out: String, pub state: StepState }
 #[derive(Clone, Debug)]
 pub enum Item {
-    You { text: SharedString, images: Vec<Arc<Image>>, pastes: Vec<SharedString>, sending: bool },
+    /// `files`: what was attached, by path; pictures only until the saved message, which has them itself, is there
+    You { text: SharedString, images: Vec<Arc<Image>>, pastes: Vec<SharedString>, files: Vec<String>, sending: bool },
     Command(SharedString),
     Prose(SharedString),
     Steps { ids: Vec<String>, open: bool },
@@ -140,7 +141,8 @@ impl Thread {
         static PIC: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"\s*\[Image #\d+\]").unwrap());
         for (n, i) in NO.captures_iter(raw).filter_map(|c| c[1].parse().ok()).zip(&images) { self.pics.insert(n, i.clone()); }
         let shown = PIC.replace_all(raw, "").trim().to_string();
-        if !shown.is_empty() || !images.is_empty() || !pastes.is_empty() { self.push(Item::You { text: shown.into(), images, pastes, sending: false }); }
+        let (files, shown) = files_first(&shown);
+        if !shown.is_empty() || !images.is_empty() || !pastes.is_empty() || !files.is_empty() { self.push(Item::You { text: shown.into(), images, pastes, files, sending: false }); }
     }
     fn tool(&mut self, p: &Value) {
         let (id, name) = (s(p, "id"), s(p, "name"));
@@ -280,6 +282,8 @@ impl Thread {
 pub struct ChatView {
     pub id: String,
     dir: String,
+    /// the link under the pointer, and the message it is in
+    over: Option<(usize, SharedString)>,
     /// answers with their paths made into links
     linked: HashMap<SharedString, SharedString>,
     /// videos and sounds Claude sent, by path
@@ -301,7 +305,7 @@ impl ChatView {
     pub fn new(id: String, dir: String, cx: &mut Context<Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
-        let mut v = Self { id, dir, linked: HashMap::new(), players: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
+        let mut v = Self { id, dir, over: None, linked: HashMap::new(), players: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
         v.poll(cx);
         v
     }
@@ -394,11 +398,11 @@ impl ChatView {
     pub fn waiting(&self) -> bool {
         self.sent_at.is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(1500)) && self.thread.items.iter().any(|i| matches!(i, Item::You { sending: true, .. }))
     }
-    pub fn sent(&mut self, text: String, pastes: Vec<SharedString>, cx: &mut Context<Self>) {
+    pub fn sent(&mut self, text: String, pastes: Vec<SharedString>, files: Vec<String>, cx: &mut Context<Self>) {
         self.sent_at = Some(std::time::Instant::now());
         let n = self.thread.items.len();
-        let slash = pastes.is_empty() && text.starts_with('/') && !text.contains('\n');
-        self.thread.items.push(if slash { Item::Command(text.trim().to_string().into()) } else { Item::You { text: text.into(), images: vec![], pastes, sending: true } });
+        let slash = pastes.is_empty() && files.is_empty() && text.starts_with('/') && !text.contains('\n');
+        self.thread.items.push(if slash { Item::Command(text.trim().to_string().into()) } else { Item::You { text: text.into(), images: vec![], pastes, files, sending: true } });
         self.list.splice(n..n, 1);
         self.list.scroll_to_end();
         cx.notify();
@@ -478,11 +482,17 @@ impl ChatView {
         let claude = |i: &Item| !matches!(i, Item::You { .. } | Item::Command(_) | Item::Divider(_));
         let first = claude(&it) && (ix == 0 || !claude(&self.thread.items[ix - 1]));
         let body: AnyElement = match it {
-            Item::You { text, images, pastes, sending } => div().flex().flex_col().items_end().pt(px(20.)).opacity(if sending { 0.6 } else { 1. })
+            Item::You { text, images, pastes, files, sending } => div().flex().flex_col().items_end().pt(px(20.)).opacity(if sending { 0.6 } else { 1. })
                 .children((!images.is_empty()).then(|| div().flex().flex_wrap().justify_end().gap(px(8.)).pb(px(8.)).children(images.into_iter().enumerate().map(|(k, im)| {
                     let big = im.clone();
                     div().id(("pic", k)).cursor_pointer().map(|d| { let s = imagesize::blob_size(im.bytes()).ok(); d.child(picture(img(im), s, 320., 180.)) })
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Zoom(big.clone()))))
+                }))))
+                .children((!files.is_empty()).then(|| div().flex().flex_wrap().justify_end().gap(px(8.)).pb(px(if text.is_empty() && pastes.is_empty() { 0. } else { 8. })).children(files.into_iter().enumerate().map(|(k, f)| {
+                    let (icon, name) = file_look(&f);
+                    div().id(("sent", k)).cursor_pointer().context_menu(Self::menu(cx.entity(), f.clone())).map(|d| if is_image(&f) { d.child(picture(img(std::path::PathBuf::from(&f)), file_size(&f), 320., 180.)) }
+                        else { d.h(px(44.)).max_w(px(320.)).flex().items_center().gap(px(10.)).px(px(14.)).rounded(px(6.)).bg(theme::plate2()).hover(|s| s.bg(theme::plate3())).text_color(theme::t1()).child(svg().path(format!("ui/{icon}.svg")).flex_none().size(px(15.)).text_color(theme::t3())).child(div().min_w_0().truncate().child(name)) })
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Open(f.clone()))))
                 }))))
                 .children((!pastes.is_empty()).then(|| div().flex().flex_wrap().justify_end().gap(px(8.)).pb(px(if text.is_empty() { 0. } else { 8. })).children(pastes.into_iter().enumerate().map(|(k, p)| {
                     super::pasted::card(("paste", k), &p).on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Read(p.clone()))))
@@ -490,9 +500,15 @@ impl ChatView {
                 .children((!text.is_empty()).then(|| div().max_w(relative(0.85)).px(px(14.)).py(px(10.)).rounded(px(6.)).bg(theme::plate2()).text_color(theme::t1())
                     .child(TextView::markdown(("you", ix), escape_md(&text)).selectable(true)))).into_any_element(),
             Item::Command(c) => div().flex().justify_end().pt(px(20.)).child(div().px(px(12.)).py(px(8.)).rounded(px(5.)).bg(theme::plate2()).child(Self::code(c).text_color(theme::t1()))).into_any_element(),
-            Item::Prose(t) => { let me = cx.entity().downgrade(); let t = match self.linked.get(&t) { Some(l) => l.clone(), None => { let l: SharedString = super::links::linked(&t, &self.dir).into(); self.linked.insert(t, l.clone()); l } };
-                div().py(px(4.)).child(TextView::markdown(("md", ix), t).style(theme::markdown()).selectable(true)
-                .on_link_click(move |url, _, _, cx| match super::links::path_of(url) {
+            Item::Prose(t) => { let (me, hover, menu) = (cx.entity().downgrade(), cx.entity().downgrade(), cx.entity()); let t = match self.linked.get(&t) { Some(l) => l.clone(), None => { let l: SharedString = super::links::linked(&t, &self.dir).into(); self.linked.insert(t, l.clone()); l } };
+                div().py(px(4.)).context_menu(move |m, window, cx| {
+                    let url = menu.read(cx).over.clone().filter(|o| o.0 == ix).map(|o| o.1);
+                    match url.and_then(|u| super::links::path_of(&u).or_else(|| u.starts_with("http").then(|| u.to_string()))) { Some(p) => Self::menu(menu.clone(), p)(m, window, cx), None => m }
+                }).child(TextView::markdown(("md", ix), t).style(theme::markdown()).selectable(true)
+                .on_link_hover(move |url, _, cx| { let _ = hover.update(cx, |v, _| match url { Some(u) => v.over = Some((ix, u.clone())), None => if v.over.as_ref().is_some_and(|o| o.0 == ix) { v.over = None } }); })
+                .on_link_click(move |url, e, _, cx| match super::links::path_of(url) {
+                    // the right button only opens the menu
+                    _ if e.is_right_click() => {}
                     Some(p) => { let _ = me.update(cx, |_, cx| cx.emit(ChatEvent::Open(p))); }
                     None => cx.open_url(url),
                 })
@@ -562,9 +578,29 @@ impl ChatView {
         div().w_full().px(px(24.)).children(more).children(first.then(|| Self::who("Claude", false))).child(body).into_any_element()
     }
 }
+/// The icon and the name on the card of an attached file; an attached session has its title.
+pub fn file_look(f: &str) -> (&'static str, String) {
+    if let Some((_, title)) = crate::m_transcript::share::of(f) { return ("chat", title); }
+    (if super::player::is_video(f) || super::player::is_sound(f) { "play" } else { "file" }, f.rsplit(['/', '\\']).next().unwrap_or(f).to_string())
+}
 fn is_yours(i: &Item, text: &str) -> bool {
     let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-    matches!(i, Item::You { text: t, .. } if !bare(t).is_empty() && bare(t) == bare(text))
+    matches!(i, Item::You { text: t, files, .. } if { let all = bare(&files.concat()) + &bare(t); !all.is_empty() && all == bare(text) })
+}
+/// Attached files are saved as their paths in front of your words: takes those off that are really there.
+fn files_first(t: &str) -> (Vec<String>, String) {
+    let (mut files, mut rest) = (vec![], t.trim());
+    loop {
+        let b = rest.as_bytes();
+        let full = if cfg!(windows) { b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/') } else { b.first() == Some(&b'/') };
+        if !full { break; }
+        // a path can have spaces in it
+        let ends = rest.char_indices().filter(|(_, c)| c.is_whitespace()).map(|(i, _)| i).chain([rest.len()]).take_while(|i| *i <= 400).take(30);
+        let Some(end) = ends.into_iter().find(|i| std::path::Path::new(&rest[..*i]).is_file()) else { break };
+        files.push(rest[..end].to_string());
+        rest = rest[end..].trim_start();
+    }
+    (files, rest.to_string())
 }
 fn sending_at(items: &[Item]) -> Vec<usize> { items.iter().enumerate().filter(|(_, i)| matches!(i, Item::You { sending: true, .. })).map(|(i, _)| i).collect() }
 /// The saved copy of a message came in and the ones shown while sending are gone: takes out only those, so what
@@ -638,7 +674,7 @@ mod tests {
     #[test]
     fn messages_taken_back() {
         use super::{is_yours, Item, Thread};
-        let you = |t: &str, sending| Item::You { text: t.to_string().into(), images: vec![], pastes: vec![], sending };
+        let you = |t: &str, sending| Item::You { text: t.to_string().into(), images: vec![], pastes: vec![], files: vec![], sending };
         let mut t = Thread::default();
         t.items = vec![you("first", false), Item::Prose("answer".into()), you("wait", true), you("wait too", true)];
         t.apply(&serde_json::json!({ "k": "unqueue" }));
@@ -647,9 +683,24 @@ mod tests {
         assert!(!is_yours(&you("one", false), "one more") && !is_yours(&you("", false), "") && !is_yours(&Item::Prose("a".into()), "a"));
     }
     #[test]
+    fn attached_files_are_not_text() {
+        let dir = std::env::temp_dir().join(format!("relay files {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("my clip.mp4"), dir.join("notes.md"));
+        for f in [&a, &b] { std::fs::write(f, "x").unwrap(); }
+        let (a, b, gone) = (a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned(), dir.join("gone.md").to_string_lossy().into_owned());
+        assert_eq!(super::files_first(&format!("{a} {b} use these\nnow")), (vec![a.clone(), b.clone()], "use these\nnow".into()));
+        assert_eq!(super::files_first(&b), (vec![b.clone()], String::new()));
+        for t in [format!("look at {b}"), format!("{gone} hi"), "/help me".into(), "C: is full".into(), String::new()] { assert_eq!(super::files_first(&t), (vec![], t.clone())); }
+        let sent = super::Item::You { text: "use these".into(), images: vec![], pastes: vec![], files: vec![b.clone()], sending: false };
+        assert!(super::is_yours(&sent, &format!("{b} use these")) && !super::is_yours(&sent, "use these"));
+        for f in [&a, &b] { std::fs::remove_file(f).unwrap(); }
+        std::fs::remove_dir(&dir).unwrap();
+    }
+    #[test]
     fn sending_does_not_move_the_chat() {
         use super::{settle, sending_at, Item};
-        let you = |sending| Item::You { text: "hi".into(), images: vec![], pastes: vec![], sending };
+        let you = |sending| Item::You { text: "hi".into(), images: vec![], pastes: vec![], files: vec![], sending };
         let mut items: Vec<Item> = (0..100).map(|i| Item::Note(i.to_string().into())).collect();
         items.push(you(true));
         let list = gpui::ListState::new(101, gpui::ListAlignment::Bottom, gpui::px(800.));
@@ -755,7 +806,7 @@ mod tests {
     #[test]
     fn the_saved_message_replaces_the_instant_copy() {
         let mut t = Thread::default();
-        t.items.push(Item::You { text: "hi".into(), images: vec![], pastes: vec![], sending: true });
+        t.items.push(Item::You { text: "hi".into(), images: vec![], pastes: vec![], files: vec![], sending: true });
         t.apply(&json!({"k":"user","parts":[{"t":"text","v":"hi"}]}));
         assert_eq!(t.items.len(), 1);
         assert!(matches!(&t.items[0], Item::You { sending: false, .. }));

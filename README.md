@@ -50,12 +50,13 @@ Dark, dark grey, grey or light, with six accent colours or your own.
 - **Projects:** one piece of work in one place: notes Claude reads, a checklist, and the chats working on it.
 - **Folders:** pin, archive, drag sessions between folders, delete a folder's sessions (to the Recycle Bin / Trash, after two confirmations).
 - **Side bars your way:** the sessions sidebar and the Code view's files column can each be Full, Compact or Hidden (Ctrl+B, Ctrl+Alt+B).
+- **Attach a session:** drag it from the sidebar into another chat, and Claude can read what was said there.
 - **Remote Control** toggle for continuing a session from your phone or claude.ai.
 - **File previews:** images, video, audio, PDF, Word, Excel, PowerPoint, Markdown, code.
 - **Terminal shortcuts that work on Windows:** Ctrl+V and Shift+Insert paste, Ctrl+Shift+C copies, Ctrl+Backspace deletes a word.
 - **Interface size:** 100% keeps the same proportions on any screen, or pick 90–150%. Small windows stay tidy.
 - **Colour modes, themes and fonts** in Settings: Dark, Dark grey, Grey or Light, six accents or your own colour, and any font installed on your PC.
-- **Updates:** Relay downloads new versions by itself; one click restarts into the update.
+- **Updates without stopping:** Relay downloads new versions by itself; one click restarts into the update while your sessions keep running.
 - **Other coding agents** next to Claude Code: their chats show in the same sidebar, and **+** asks which agent to start. See below.
 
 ## Other agents
@@ -77,10 +78,10 @@ Download the installer for your system from the Releases page:
 
 | Your computer | File |
 |---|---|
-| Windows | `Relay-Windows-Setup-0.4.0.exe` |
-| Mac with Apple chip (M1–M4) | `Relay-Mac-arm64-0.4.0.dmg` |
-| Mac with Intel chip | `Relay-Mac-x64-0.4.0.dmg` |
-| Linux | `Relay-Linux-0.4.0.AppImage` |
+| Windows | `Relay-Windows-Setup-0.4.1.exe` |
+| Mac with Apple chip (M1–M4) | `Relay-Mac-arm64-0.4.1.dmg` |
+| Mac with Intel chip | `Relay-Mac-x64-0.4.1.dmg` |
+| Linux | `Relay-Linux-0.4.1.AppImage` |
 
 Relay updates itself after that.
 
@@ -97,7 +98,7 @@ cd native
 cargo run                             # start it
 cargo test -- --test-threads=1
 cargo build --release
-makensis -DVERSION=0.4.0 installer/relay-native.nsi   # the Windows installer (NSIS 3)
+makensis -DVERSION=0.4.1 installer/relay-native.nsi   # the Windows installer (NSIS 3)
 ```
 
 The Build workflow in the Actions tab makes the Mac and Linux files, starts the app on both and clicks through it. `installer/mac.sh` and `installer/linux.sh` do the packing.

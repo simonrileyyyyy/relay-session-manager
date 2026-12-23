@@ -179,6 +179,16 @@ impl TermView {
         }
     }
 
+    /// Output from before, at the size it was made for. What it asks has been answered then.
+    pub fn replay(&mut self, data: &str, cols: usize, rows: usize, cx: &mut Context<Self>) {
+        // it stays at that size until it is drawn: smaller and larger again would bring old lines back
+        if cols > 1 && rows > 1 { self.size = (cols, rows); self.term.resize(Dim(cols, rows)); }
+        self.got_output = true;
+        self.rev += 1;
+        self.parser.advance(&mut self.term, data.as_bytes());
+        self.events.0.lock().clear();
+        cx.notify();
+    }
     pub fn feed(&mut self, data: &str, cx: &mut Context<Self>) {
         self.got_output = true;
         self.rev += 1;

@@ -59,8 +59,16 @@ struct State {
 }
 static STATE: Mutex<State> = Mutex::new(State { downloading: None, downloaded: None });
 
+/// Where this program was when it started (an update may have put another one there since).
+pub fn program() -> &'static PathBuf {
+    static P: OnceCell<PathBuf> = OnceCell::new();
+    P.get_or_init(|| std::env::current_exe().unwrap_or_default())
+}
+
 pub fn start() {
+    program();
     apply_pref();
+    std::thread::spawn(watch_program);
     // first check 5 s after start, then every 4 hours, only when updates are automatic
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(5));
@@ -88,6 +96,7 @@ pub fn handle(ch: &str, _a: &Args) -> Option<R> {
     match ch {
         "updater-check" => Some(check()),
         "updater-install" => Some(install()),
+        "rl-restart" => Some(restart()),
         _ => None,
     }
 }
@@ -513,7 +522,7 @@ fn run_installer(d: &Downloaded, args: &[&str]) -> bool {
 
 #[cfg(windows)]
 fn apply_update(file: &std::path::Path, args: &[&str]) -> Result<(), String> {
-    std::process::Command::new(file).args(args).spawn().map(|_| ()).map_err(|e| e.to_string())
+    util::spawn_alone(file, args).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Linux: the app runs from an AppImage ($APPIMAGE); the new one replaces it, then it's started
@@ -527,7 +536,7 @@ fn apply_update(file: &std::path::Path, args: &[&str]) -> Result<(), String> {
     std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     std::fs::rename(&staged, &target).map_err(|e| e.to_string())?;
     if args.contains(&"--force-run") {
-        std::process::Command::new(&target).spawn().map_err(|e| e.to_string())?;
+        util::spawn_alone(&target, &["--after", &std::process::id().to_string()]).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -562,7 +571,7 @@ fn apply_update(file: &std::path::Path, args: &[&str]) -> Result<(), String> {
     }
     let _ = std::process::Command::new("xattr").arg("-dr").arg("com.apple.quarantine").arg(&bundle).status();
     if args.contains(&"--force-run") {
-        std::process::Command::new("open").arg("-n").arg(&bundle).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("open").arg("-n").arg(&bundle).args(["--args", "--after", &std::process::id().to_string()]).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -576,10 +585,45 @@ fn install() -> R {
         log::warn!("[updater] no update downloaded, nothing to install");
         return Ok(Value::Null);
     };
+    // the sessions run on meanwhile
+    crate::m_terminal::stay(true);
     if run_installer(&d, INSTALL_ARGS) {
         util::quit();
-    }
+    } else { crate::m_terminal::stay(false); }
     Ok(Value::Null)
+}
+
+/// What to start for Relay to open again: the AppImage, the .app, or this program (which may be a newer one by now).
+fn restart() -> R {
+    let me = std::process::id().to_string();
+    let exe = program();
+    let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"));
+    crate::m_terminal::stay(true);
+    let r = match (std::env::var_os("APPIMAGE"), bundle) {
+        (Some(a), _) if cfg!(target_os = "linux") => util::spawn_alone(std::path::Path::new(&a), &["--after", &me]),
+        (_, Some(b)) if cfg!(target_os = "macos") => util::spawn_alone(std::path::Path::new("/usr/bin/open"), &["-n", &b.to_string_lossy(), "--args", "--after", &me]),
+        _ => util::spawn_alone(exe, &["--after", &me]),
+    };
+    if let Err(e) = r { crate::m_terminal::stay(false); return Ok(json!({ "error": format!("Relay could not open again: {e}") })); }
+    // an update that waits for Relay to close would get in the way of the one that opens now
+    INSTALL_STARTED.store(true, Ordering::SeqCst);
+    util::quit();
+    Ok(Value::Null)
+}
+/// A new version was put in place by hand while this one runs: a restart is all that is left to do.
+fn watch_program() {
+    let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).unwrap_or_else(|| program().clone());
+    let what = || std::fs::metadata(&exe).ok().map(|m| (m.len(), m.modified().ok()));
+    let was = what();
+    if was.is_none() { return; }
+    loop {
+        std::thread::sleep(Duration::from_secs(4));
+        let now = what();
+        if now.is_none() || now == was { continue; }
+        // still being written?
+        std::thread::sleep(Duration::from_secs(2));
+        if what() == now { log::info!("[updater] another version is in place"); return util::emit("updater-event", json!(["in-place"])); }
+    }
 }
 
 /// Relay is closing: with Automatic updates, a downloaded update installs silently.

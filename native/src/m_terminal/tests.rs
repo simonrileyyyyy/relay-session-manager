@@ -26,7 +26,7 @@ fn interactive() -> (String, Vec<String>) {
 }
 
 fn spawn(id: &str, (prog, args): (String, Vec<String>)) -> Arc<Session> {
-    let sp = spawn_pty(&prog, &args, &tmp_dir(), &terminal_env(&[]), 120, 30).expect("spawn");
+    let sp = spawn_pty("t", &prog, &args, &tmp_dir(), &terminal_env(&[]), 120, 30).expect("spawn");
     let st = State { renderer_attached: true, project_path: tmp_dir(), is_plain_terminal: true, opened_at: now_ms(), ..Default::default() };
     start_session(id, st, sp)
 }
@@ -163,7 +163,7 @@ fn resumed_session_keeps_model_and_effort() {
 #[test]
 fn osc_signals_drive_busy_state() {
     // a session object without a process: feed on_data directly
-    let sp = spawn_pty(&run_cmd("echo x").0, &run_cmd("echo x").1, &tmp_dir(), &terminal_env(&[]), 80, 24).unwrap();
+    let sp = spawn_pty("t", &run_cmd("echo x").0, &run_cmd("echo x").1, &tmp_dir(), &terminal_env(&[]), 80, 24).unwrap();
     let st = State { runtime: Some("claude".into()), ..Default::default() };
     let s = start_session("t-osc", st, sp);
     on_data(&s, "\x1b]0;\u{2810} Working\x07");
@@ -206,7 +206,7 @@ fn background_job_found_only_while_its_process_lives() {
 fn first_resize_nudge_keeps_the_newest_size() {
     let id = "t-nudge";
     let (prog, args) = interactive();
-    let sp = spawn_pty(&prog, &args, &tmp_dir(), &terminal_env(&[]), 120, 30).expect("spawn");
+    let sp = spawn_pty("t", &prog, &args, &tmp_dir(), &terminal_env(&[]), 120, 30).expect("spawn");
     let st = State { renderer_attached: true, project_path: tmp_dir(), first_resize: true, opened_at: now_ms(), ..Default::default() };
     let s = start_session(id, st, sp);
     // what the page does: the default size at launch, the fitted one a frame later
@@ -215,7 +215,7 @@ fn first_resize_nudge_keeps_the_newest_size() {
     terminal_resize(id, 141, 58);
     std::thread::sleep(Duration::from_millis(400));
     // a busy PC takes longer: the size it settles on is what counts
-    let read = || s.master.lock().as_ref().unwrap().get_size().unwrap();
+    let read = || match s.way.lock().as_ref().unwrap() { Way::Here(m) => m.get_size().unwrap(), Way::Kept(..) => unreachable!() };
     for _ in 0..50 { if read().cols == 141 { break; } std::thread::sleep(Duration::from_millis(100)); }
     let size = read();
     assert_eq!((size.cols, size.rows), (141, 58));

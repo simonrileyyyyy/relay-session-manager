@@ -18,7 +18,7 @@ const TABS: &[(Tab, &str, &str)] = &[
 ];
 /// The views under Skills & plugins.
 const KIT: &[(Tab, &str)] = &[(Tab::Plugins, "Installed"), (Tab::Browse, "Browse"), (Tab::Skills, "Skills"), (Tab::Commands, "Commands & agents")];
-pub enum PageEvent { Close, Say(String), Put(String), Changed, Session(String), Start { dir: String, project: String, text: String }, Open(String), Look(Value) }
+pub enum PageEvent { Restart(&'static str), Close, Say(String), Put(String), Changed, Session(String), Start { dir: String, project: String, text: String }, Open(String), Look(Value) }
 impl EventEmitter<PageEvent> for Pages {}
 
 /// The numbers behind Stats, counted by the window from its session list.
@@ -305,9 +305,10 @@ impl Pages {
         if crate::m_updater::RUST_BUILD_UPDATES_ENABLED {
             let auto = self.seg("autoUpdate", &[("", "Automatic"), ("off", "Manual")], &upd, true, cx);
             v.push(Self::option("Install updates", "Automatic downloads new versions and installs them when you close Relay.", auto).into_any_element());
-            let line = match s(&self.update, "state") { "ready" => format!("{} · {} is ready", env!("CARGO_PKG_VERSION"), s(&self.update, "version")), "loading" => format!("{} · downloading {}%", env!("CARGO_PKG_VERSION"), self.update["percent"].as_f64().unwrap_or(0.).round()), "none" => format!("{} · up to date", env!("CARGO_PKG_VERSION")), "error" => format!("{} · could not check for updates", env!("CARGO_PKG_VERSION")), _ => env!("CARGO_PKG_VERSION").into() };
-            let b = if s(&self.update, "state") == "ready" { Self::button("restart-update", "Restart and update", true).on_click(cx.listener(|_, _, _, cx| ask(cx, "updater-install", vec![]).detach())) } else { Self::button("check-update", "Check for updates", false).on_click(cx.listener(|_, _, _, cx| ask(cx, "updater-check", vec![]).detach())) };
+            let line = match s(&self.update, "state") { "ready" => format!("{} · {} is ready", env!("CARGO_PKG_VERSION"), s(&self.update, "version")), "loading" => format!("{} · downloading {}%", env!("CARGO_PKG_VERSION"), self.update["percent"].as_f64().unwrap_or(0.).round()), "none" => format!("{} · up to date", env!("CARGO_PKG_VERSION")), "error" => format!("{} · could not check for updates", env!("CARGO_PKG_VERSION")), "in-place" => "A newer one is installed".into(), _ => env!("CARGO_PKG_VERSION").into() };
+            let b = if s(&self.update, "state") == "ready" { Self::button("restart-update", "Restart and update", true).on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Restart("updater-install")))) } else { Self::button("check-update", "Check for updates", false).on_click(cx.listener(|_, _, _, cx| ask(cx, "updater-check", vec![]).detach())) };
             v.push(Self::option("Version", &line, b).into_any_element());
+            v.push(Self::option("Restart Relay", "Closes Relay and opens it again. Your sessions keep running.", Self::button("restart", "Restart", false).on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Restart("rl-restart"))))).into_any_element());
         } else { v.push(Self::option("Version", &format!("{}. New versions are installed by hand for now.", env!("CARGO_PKG_VERSION")), div()).into_any_element()); }
         v
     }

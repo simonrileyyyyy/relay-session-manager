@@ -211,6 +211,7 @@ fn trash_sessions(ids: &Value) -> R {
             }
         }
     }
+    for id in &want { crate::m_transcript::share::forget(id); }
     // sessions with no conversation file are only in Relay's index: take them out of it
     m_db::with(|c| {
         for id in &want {

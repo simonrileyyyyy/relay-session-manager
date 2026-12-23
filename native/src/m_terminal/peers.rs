@@ -19,7 +19,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-static SECRET: Lazy<String> = Lazy::new(|| uuid::Uuid::new_v4().simple().to_string());
+static SECRET: OnceCell<String> = OnceCell::new();
+fn secret() -> &'static str { SECRET.get_or_init(|| uuid::Uuid::new_v4().simple().to_string()) }
+/// The port to take, if it is free: sessions that ran on through a restart know the server by it.
+static BEFORE: Mutex<Option<u16>> = Mutex::new(None);
+pub(crate) fn place() -> Option<(u16, String)> { PORT.get().copied().flatten().map(|p| (p, secret().to_string())) }
+pub(crate) fn same_place(port: u16, key: &str) { if PORT.get().is_none() && SECRET.set(key.to_string()).is_ok() { *BEFORE.lock() = Some(port); } }
 static PORT: OnceCell<Option<u16>> = OnceCell::new();
 /// Sessions inside wait_for_sessions: they count as waiting, not working, so two
 /// sessions waiting for each other do not wait forever.
@@ -272,7 +277,7 @@ fn serve(mut s: TcpStream) {
     }
     // /mcp/<secret>/<launch id>
     let mut seg = path.trim_start_matches('/').splitn(3, '/');
-    let ok_path = seg.next() == Some("mcp") && seg.next() == Some(SECRET.as_str());
+    let ok_path = seg.next() == Some("mcp") && seg.next() == Some(secret());
     let launch_id = seg.next().unwrap_or("").to_string();
     if !ok_path || launch_id.is_empty() {
         return respond(&mut s, "404 Not Found", "");
@@ -308,7 +313,8 @@ fn serve(mut s: TcpStream) {
 fn port() -> Option<u16> {
     *PORT.get_or_init(|| {
         clean_stale();
-        let l = match TcpListener::bind("127.0.0.1:0") {
+        let same = BEFORE.lock().take().and_then(|p| (0..20).find_map(|_| TcpListener::bind(("127.0.0.1", p)).map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()));
+        let l = match same.map(Ok).unwrap_or_else(|| TcpListener::bind("127.0.0.1:0")) {
             Ok(l) => l,
             Err(e) => {
                 log::error!("[peers] could not listen: {e}");
@@ -344,7 +350,7 @@ pub(crate) fn config_for(launch_id: &str) -> Option<String> {
     let dir = config_dir();
     std::fs::create_dir_all(&dir).ok()?;
     let file = dir.join(format!("{launch_id}.json"));
-    let cfg = json!({ "mcpServers": { "relay": { "type": "http", "url": format!("http://127.0.0.1:{port}/mcp/{}/{launch_id}", *SECRET) } } });
+    let cfg = json!({ "mcpServers": { "relay": { "type": "http", "url": format!("http://127.0.0.1:{port}/mcp/{}/{launch_id}", secret()) } } });
     std::fs::write(&file, cfg.to_string()).ok()?;
     Some(file.to_string_lossy().into_owned())
 }
@@ -506,7 +512,7 @@ mod tests {
         let port = port().unwrap();
         let body = r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#;
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(s, "POST /mcp/{}/abc HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", *SECRET, body.len()).unwrap();
+        write!(s, "POST /mcp/{}/abc HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", secret(), body.len()).unwrap();
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         assert!(out.starts_with("HTTP/1.1 200"), "{out}");

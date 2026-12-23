@@ -187,6 +187,24 @@ pub fn mode(rows: &[String]) -> Option<&'static str> {
     let t = rows.iter().rev().filter(|r| !r.trim().is_empty()).take(6).map(|s| s.to_lowercase()).collect::<Vec<_>>().join("\n");
     [("bypass permissions on", "Bypass"), ("plan mode on", "Plan"), ("accept edits on", "Accept edits"), ("auto mode on", "Auto"), ("manual mode on", "Manual")].iter().find(|m| t.contains(m.0)).map(|m| m.1)
 }
+/// Model and effort as Claude's own screen says them, for a chat nothing was sent in yet:
+/// "Opus 5.6 with high effort · Claude Max" at the top, or what a command changed below it.
+pub fn first_choice(rows: &[String]) -> (Option<String>, Option<String>) {
+    let known = |t: &str| MODELS.iter().any(|m| t.to_lowercase().starts_with(m.0));
+    let name = |t: &str| t.split([',', '(', '·']).next().unwrap_or("").split(" with ").next().unwrap_or("").split(" and ").next().unwrap_or("").trim().trim_end_matches('.').to_string();
+    let Some(top) = rows.iter().position(|r| r.contains("Claude Code v")) else { return (None, None) };
+    let (mut model, mut effort) = (None, None);
+    for r in &rows[top + 1..] {
+        let t = r.trim_start_matches(|c: char| !c.is_ascii_alphanumeric()).trim_end();
+        if model.is_none() && known(t) {
+            model = Some(name(t));
+            effort = t.split_once(" with ").and_then(|x| x.1.split_once(" effort")).map(|x| x.0.trim().to_string());
+        }
+        if let Some(m) = t.strip_prefix("Set model to ").filter(|m| known(m)) { model = Some(name(m)); }
+        if let Some(e) = t.strip_prefix("Set effort level to ").and_then(|e| e.split(|c: char| !c.is_ascii_alphanumeric()).next()).filter(|e| EFFORTS.iter().any(|x| x.0 == *e)) { effort = Some(e.into()); }
+    }
+    (model, effort)
+}
 /// About where Claude compacts the chat by itself.
 pub fn compact_at(model: &str) -> u64 {
     let major = model.split(|c: char| !c.is_ascii_digit()).find(|p| !p.is_empty()).and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
@@ -196,6 +214,17 @@ pub fn short(n: u64) -> String { if n >= 1_000_000 { format!("{:.1}M", n as f64 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_chat_has_a_model() {
+        let v = |t: &str| super::first_choice(&t.lines().map(String::from).collect::<Vec<_>>());
+        let s = |m: &str, e: &str| (Some(m.to_string()), Some(e.to_string()).filter(|e| !e.is_empty()));
+        let top = " ▐▛███▜▌   Claude Code v2.1.357\n▝▜█████▛▘  Opus 5.6 with high effort · Claude Max\n  ▘▘ ▝▝    ~\\todo-api\n";
+        assert_eq!(v(top), s("Opus 5.6", "high"));
+        assert_eq!(v("Claude Code v2.1.357\n  Opus 5.6 (1M context) with xhigh effort · Claude Max"), s("Opus 5.6", "xhigh"));
+        assert_eq!(v("Claude Code v2.1.357\n  Haiku 5.5 · Claude Max"), s("Haiku 5.5", ""));
+        assert_eq!(v(&format!("{top}❯ /model sonnet\n  ⎿  Set model to Sonnet 5.6 and saved as your default\n❯ /effort low\n  ⎿  Set effort level to low: Quick")), s("Sonnet 5.6", "low"));
+        assert_eq!(v("Opus 5.6 with high effort"), (None, None));
+    }
     use super::*;
     use serde_json::json;
     #[test]

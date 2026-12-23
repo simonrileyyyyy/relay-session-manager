@@ -277,11 +277,13 @@ fn diff_answer(action: &str, content: &Value) -> Value {
 }
 
 /// Start an MCP WebSocket server for a session. Returns (port, authToken).
-pub fn start_server(session_id: &str, workspace_folders: Vec<String>) -> Result<(u16, String), String> {
+pub fn start_server(session_id: &str, workspace_folders: Vec<String>) -> Result<(u16, String), String> { start_at(session_id, workspace_folders, 0, uuid::Uuid::new_v4().to_string()) }
+/// Where Claude finds the server of a session, to open it there again after a restart.
+pub fn place_of(session_id: &str) -> Option<(u16, String)> { SERVERS.lock().get(session_id).map(|e| (e.port, e.auth_token.clone())) }
+pub fn start_at(session_id: &str, workspace_folders: Vec<String>, port: u16, auth_token: String) -> Result<(u16, String), String> {
     std::fs::create_dir_all(ide_dir()).map_err(|e| e.to_string())?;
-    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let auth_token = uuid::Uuid::new_v4().to_string();
     let lock_file = ide_dir().join(format!("{port}.lock"));
     let lock = json!({
         "pid": std::process::id(),
@@ -313,7 +315,7 @@ pub fn start_server(session_id: &str, workspace_folders: Vec<String>) -> Result<
 }
 
 /// The lock file holds the auth token: readable by the user only.
-fn write_private(path: &std::path::Path, data: &str) -> std::io::Result<()> {
+pub(super) fn write_private(path: &std::path::Path, data: &str) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::io::Write;

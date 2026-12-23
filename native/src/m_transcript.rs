@@ -16,6 +16,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub mod share;
+
 // ---------- clIsPrompt / clSlim ----------
 
 fn t(v: Option<&Value>) -> bool {
@@ -1075,6 +1077,7 @@ pub fn handle(ch: &str, a: &Args) -> Option<R> {
     match ch {
         "cl-transcript" => ok(cl_transcript(a.val(0), a.val(1))),
         "cl-transcript-before" => ok(cl_transcript_before(a.val(0), a.val(1))),
+        "rl-share-session" => ok(share::write(&a.str(0), &a.str(1))),
         "rl-session-changes" => ok(session_changes(&a.str(0))),
         "rl-change-original" => ok(change_original(&a.str(0), &a.str(1))),
         "rl-change-undo" => ok(change_undo(&a.str(0), &a.str(1))),

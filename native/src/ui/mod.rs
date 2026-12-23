@@ -1,6 +1,7 @@
 // The interface. app.rs is the window (sidebar, header, sessions), chat.rs one session's
 // conversation, terminal.rs its terminal, theme.rs the look.
 mod app;
+pub use app::{relay_runs, title_of};
 mod assets;
 mod bricks;
 mod card;
@@ -20,6 +21,7 @@ mod terminal;
 #[cfg(feature = "testing")]
 mod testing;
 mod theme;
+mod trail;
 
 use gpui::*;
 

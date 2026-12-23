@@ -35,6 +35,7 @@ fn own(path: &str) -> Option<&'static [u8]> {
         "ui/down.svg" => include_bytes!("../../assets/icons-ui/down.svg"),
         "ui/edit.svg" => include_bytes!("../../assets/icons-ui/edit.svg"),
         "ui/eye.svg" => include_bytes!("../../assets/icons-ui/eye.svg"),
+        "ui/chat.svg" => include_bytes!("../../assets/icons-ui/chat.svg"),
         "ui/file.svg" => include_bytes!("../../assets/icons-ui/file.svg"),
         "ui/newfile.svg" => include_bytes!("../../assets/icons-ui/newfile.svg"),
         "ui/newfolder.svg" => include_bytes!("../../assets/icons-ui/newfolder.svg"),
