@@ -1,4 +1,5 @@
 // The Code view of a session: its folder, search, open files and what Claude changed.
+use super::player::Player;
 use super::backend::ask;
 use super::office::{self, Block};
 use super::theme::{self, Heading};
@@ -41,29 +42,12 @@ pub fn path_menu(m: PopupMenu, p: String, act: impl Fn(PathDo, String, &mut App)
 }
 /// An edit Claude wants to make and is waiting on.
 struct Proposal { id: String, path: String, name: String, view: Option<Entity<DiffState>> }
-struct Sound { player: rodio::Player, long: Option<Duration>, _out: rodio::MixerDeviceSink }
-
-fn is_sound(p: &str) -> bool { matches!(p.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac") }
-fn is_video(p: &str) -> bool { matches!(p.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v") }
-fn load_sound(p: &str) -> Result<Sound, String> {
-    use rodio::Source;
-    let src = rodio::Decoder::try_from(std::fs::File::open(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let mut out = rodio::DeviceSinkBuilder::open_default_sink().map_err(|e| e.to_string())?;
-    out.log_on_drop(false);
-    let player = rodio::Player::connect_new(out.mixer());
-    player.pause();
-    let long = src.total_duration();
-    player.append(src);
-    Ok(Sound { player, long, _out: out })
-}
-fn clock(d: Duration) -> String { format!("{}:{:02}", d.as_secs() / 60, d.as_secs() % 60) }
-
-pub enum FilesEvent { Say(String), Ask(String), Folder(String) }
+pub enum FilesEvent { Grow(Entity<Player>), Say(String), Ask(String), Folder(String) }
 impl EventEmitter<FilesEvent> for Files {}
 
 #[derive(Clone, PartialEq, Debug)]
 struct Change { low: String, at: i64, path: String, rel: String, kind: String, undo: bool, added: Option<u64>, removed: Option<u64> }
-enum Body { Loading, Text(Entity<EditorState>), Diff(Entity<DiffState>), Image(PathBuf), Office(Vec<Block>), Sound(Sound), Note(String) }
+enum Body { Loading, Text(Entity<EditorState>), Diff(Entity<DiffState>), Image(PathBuf), Office(Vec<Block>), Play(Entity<Player>), Note(String) }
 struct Doc { path: String, body: Body, saved: String, diff: bool }
 /// Naming a new file or folder, or renaming one.
 struct Naming { at: Spot, kind: &'static str, input: Entity<InputState>, _sub: Subscription }
@@ -363,8 +347,11 @@ impl Files {
                 else if office::is_office(&path) {
                     let ext = path.rsplit('.').next().unwrap_or("").to_lowercase().replace("xlsm", "xlsx");
                     match std::fs::File::open(&path).map_err(|e| e.to_string()).and_then(|f| office::read(std::io::BufReader::new(f), &ext)) { Ok(b) => Body::Office(b), Err(e) => Body::Note(format!("Relay can't read this file. {e}")) }
-                } else if is_sound(&path) { match load_sound(&path) { Ok(s) => Body::Sound(s), Err(e) => Body::Note(format!("Relay can't play this. {e}")) } }
-                else if is_video(&path) { Body::Note("Videos play in your video app.".into()) }
+                } else if super::player::plays(&path) {
+                    let p = cx.new(|cx| Player::new(path.clone(), cx));
+                    cx.subscribe(&p, |_, p, _: &super::player::Grow, cx| cx.emit(FilesEvent::Grow(p))).detach();
+                    Body::Play(p)
+                }
                 else if let Some(c) = &text {
                     let st = cx.new(|cx| EditorState::new(window, cx).language(language(&path)).line_number(true).soft_wrap(false).default_value(c.clone()));
                     cx.observe(&st, |_, _, cx| cx.notify()).detach();
@@ -402,18 +389,6 @@ impl Files {
         if self.asks.is_empty() { return; }
         let a = self.asks.remove(0);
         super::backend::send("mcp-diff-response", vec![json!(self.sid), json!(a.id), json!(if yes { "accept" } else { "reject" }), Value::Null]);
-        cx.notify();
-    }
-    fn play(&mut self, cx: &mut Context<Self>) {
-        let Some(Doc { path, body: Body::Sound(s), .. }) = &mut self.doc else { return };
-        if s.player.empty() { match load_sound(path) { Ok(n) => *s = n, Err(e) => { let e = format!("Could not play it. {e}"); return self.say(e, cx); } } }
-        if s.player.is_paused() { s.player.play(); } else { s.player.pause(); return cx.notify(); }
-        // the clock moves while it plays
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_millis(250)).await;
-            let on = this.update(cx, |t, cx| { cx.notify(); matches!(&t.doc, Some(Doc { body: Body::Sound(s), .. }) if !s.player.is_paused() && !s.player.empty()) });
-            if on.unwrap_or(false) != true { break; }
-        }).detach();
         cx.notify();
     }
     fn close_tab(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -706,13 +681,7 @@ impl Render for Files {
                         if v.is_empty() { v.push(div().text_color(theme::t3()).child("There is no text in this file.").into_any_element()); }
                         div().id("office").size_full().overflow_scroll().px(px(20.)).pb(px(30.)).text_color(theme::t2()).children(v).into_any_element()
                     }
-                    Body::Sound(s) => {
-                        let (at, on) = (s.player.get_pos(), !s.player.is_paused() && !s.player.empty());
-                        div().size_full().flex().flex_col().items_center().justify_center().gap(px(16.)).child(div().text_color(theme::t1()).child(name_of(&d.path).to_string()))
-                            .children(s.long.map(|l| div().w(px(280.)).h(px(4.)).rounded(px(2.)).bg(theme::plate3()).child(div().h_full().rounded(px(2.)).bg(theme::accent()).w(relative((at.as_secs_f32() / l.as_secs_f32().max(0.1)).min(1.))))))
-                            .child(div().text_color(theme::t3()).child(match s.long { Some(l) => format!("{} / {}", clock(at.min(l)), clock(l)), None => clock(at) }))
-                            .child(Self::button("play", if on { "Pause" } else { "Play" }).on_click(cx.listener(|t, _, _, cx| t.play(cx)))).into_any_element()
-                    }
+                    Body::Play(p) => div().size_full().p(px(20.)).flex().items_center().justify_center().children((!p.read(cx).big).then(|| p.clone())).into_any_element(),
                     Body::Note(n) => div().size_full().flex().flex_col().items_center().justify_center().gap(px(14.)).text_color(theme::t3()).child(n.clone()).child(Self::button("ext", "Open with its own app").on_click(cx.listener(move |_, _, _, cx| ask(cx, "rl-open-file", vec![json!(p3)]).detach()))).into_any_element(),
                 };
                 div().flex_1().min_h_0().flex().flex_col().child(bar).child(div().flex_1().min_h_0().child(body)).into_any_element()

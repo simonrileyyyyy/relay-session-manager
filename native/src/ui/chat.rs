@@ -1,4 +1,5 @@
 // One session's conversation, read from its transcript: messages, tool steps, agents, results.
+use super::player::Player;
 use super::theme::{self, Heading};
 use super::backend;
 use gpui::prelude::FluentBuilder as _;
@@ -245,6 +246,7 @@ impl Thread {
                 let at = chrono::DateTime::parse_from_rfc3339(&s(r, "at")).ok().map(|t| clock(t.with_timezone(&chrono::Local).naive_local(), chrono::Local::now().date_naive()));
                 self.push(Item::Took(match at { Some(at) => format!("{took} | {at}"), None => took }.into()));
             }
+            "unqueue" => self.items.retain(|i| !matches!(i, Item::You { sending: true, .. })),
             "compact" => { self.ctx = r.get("post").and_then(|p| p.as_u64()).unwrap_or(0); self.push(Item::Divider("Conversation compacted".into())); }
             _ => {}
         }
@@ -266,6 +268,8 @@ pub struct ChatView {
     dir: String,
     /// answers with their paths made into links
     linked: HashMap<SharedString, SharedString>,
+    /// videos and sounds Claude sent, by path
+    players: HashMap<String, Entity<Player>>,
     pub thread: Thread,
     offset: Value,
     head: u64,
@@ -276,14 +280,14 @@ pub struct ChatView {
     pub working: bool,
     pub sent_at: Option<std::time::Instant>, agents: HashMap<String, Value>, asked: bool, returned: bool,
 }
-pub enum ChatEvent { Read(SharedString), Open(String), Act(PathDo, String), Zoom(Arc<Image>) }
+pub enum ChatEvent { Grow(Entity<Player>), Read(SharedString), Open(String), Act(PathDo, String), Zoom(Arc<Image>) }
 impl EventEmitter<ChatEvent> for ChatView {}
 
 impl ChatView {
     pub fn new(id: String, dir: String, cx: &mut Context<Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
-        let mut v = Self { id, dir, linked: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
+        let mut v = Self { id, dir, linked: HashMap::new(), players: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
         v.poll(cx);
         v
     }
@@ -406,6 +410,15 @@ impl ChatView {
         self.list.scroll_to_end();
         cx.notify();
     }
+    /// Claude is idle and `text` is back in its box: when that is the last thing here, it was cancelled. Claude's
+    /// file still has it, until the next message.
+    pub fn cancelled(&mut self, text: &str, cx: &mut Context<Self>) {
+        if !self.thread.items.last().is_some_and(|i| is_yours(i, text)) { return; }
+        self.thread.items.pop();
+        let n = self.thread.items.len();
+        self.list.splice(n..n + 1, 0);
+        cx.notify();
+    }
     pub fn unsent(&mut self, cx: &mut Context<Self>) {
         let (at, n) = (sending_at(&self.thread.items), self.thread.items.len());
         self.thread.items.retain(|i| !matches!(i, Item::You { sending: true, .. }));
@@ -499,12 +512,27 @@ impl ChatView {
             }
             Item::Files { caption, files } => div().py(px(6.)).flex().flex_col().gap(px(8.)).children((!caption.is_empty()).then(|| div().text_color(theme::t2()).child(caption)))
                 .children(files.into_iter().enumerate().map(|(k, f)| {
-                    let pic = is_image(&f);
+                    // as Claude wrote it, that can be from its own folder
+                    let f = if std::path::Path::new(&f).is_relative() { std::path::Path::new(&self.dir).join(&f).to_string_lossy().into_owned() } else { f };
+                    let there = std::path::Path::new(&f).is_file();
+                    if there && super::player::plays(&f) {
+                        let p = self.players.entry(f.clone()).or_insert_with(|| {
+                            let p = cx.new(|cx| Player::new(f.clone(), cx));
+                            cx.subscribe(&p, |_, p, _: &super::player::Grow, cx| cx.emit(ChatEvent::Grow(p))).detach();
+                            p
+                        }).clone();
+                        // while it is shown large, its place stays
+                        let gap = p.read(cx).big.then(|| p.read(cx).gap());
+                        return div().id(("file", k)).flex().child(match gap { Some(g) => g.into_any_element(), None => p.into_any_element() }).context_menu(Self::menu(cx.entity(), f)).into_any_element();
+                    }
+                    let pic = there && is_image(&f);
+                    let note = if there { super::player::about(&f) } else { "not there any more".into() };
                     let (p, p2, name) = (f.clone(), f.clone(), f.rsplit(['/', '\\']).next().unwrap_or(&f).to_string());
                     div().id(("file", k)).cursor_pointer().map(|d| if pic { { let s = file_size(&f); d.child(picture(img(std::path::PathBuf::from(f)), s, 900., 420.)) } }
-                        else { d.flex().items_center().gap(px(8.)).px(px(12.)).h(px(36.)).rounded(px(5.)).bg(theme::plate()).hover(|s| s.bg(theme::plate2())).child(svg().path("ui/file.svg").size(px(15.)).text_color(theme::t3())).child(name) })
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Open(p.clone())))).context_menu(Self::menu(cx.entity(), p2))
-                })).into_any_element(),
+                        else { d.w(px(440.)).max_w_full().flex().items_center().gap(px(12.)).px(px(14.)).h(px(54.)).rounded(px(6.)).bg(theme::plate()).hover(|s| s.bg(theme::plate2())).child(svg().path("ui/file.svg").flex_none().size(px(20.)).text_color(theme::t3()))
+                            .child(div().flex_1().min_w_0().child(div().truncate().line_height(px(20.)).text_color(if there { theme::t1() } else { theme::t3() }).child(name)).child(div().text_size(px(13.)).line_height(px(17.)).text_color(theme::t4()).child(note))) })
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Open(p.clone())))).context_menu(Self::menu(cx.entity(), p2)).into_any_element()
+                }).collect::<Vec<_>>()).into_any_element(),
             Item::Out(t) => Self::output(("local", ix).into(), &t).into_any_element(),
             Item::Note(t) => div().py(px(6.)).text_size(px(14.)).text_color(theme::t3()).child(t).into_any_element(),
             Item::Took(t) => div().pt(px(4.)).pb(px(6.)).text_size(px(13.)).text_color(theme::t4()).child(t).into_any_element(),
@@ -514,6 +542,10 @@ impl ChatView {
             .child(if self.older { "Loading earlier messages…" } else { "Show earlier messages" }).on_click(cx.listener(|v, _, _, cx| { v.load_older(cx); cx.notify(); })));
         div().w_full().px(px(24.)).children(more).children(first.then(|| Self::who("Claude", false))).child(body).into_any_element()
     }
+}
+fn is_yours(i: &Item, text: &str) -> bool {
+    let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    matches!(i, Item::You { text: t, .. } if !bare(t).is_empty() && bare(t) == bare(text))
 }
 fn sending_at(items: &[Item]) -> Vec<usize> { items.iter().enumerate().filter(|(_, i)| matches!(i, Item::You { sending: true, .. })).map(|(i, _)| i).collect() }
 /// The saved copy of a message came in and the ones shown while sending are gone: takes out only those, so what
@@ -584,6 +616,17 @@ impl Render for ChatView {
 mod tests {
     use super::*;
     use core::prelude::v1::test; // gpui has a macro of the same name
+    #[test]
+    fn messages_taken_back() {
+        use super::{is_yours, Item, Thread};
+        let you = |t: &str, sending| Item::You { text: t.to_string().into(), images: vec![], pastes: vec![], sending };
+        let mut t = Thread::default();
+        t.items = vec![you("first", false), Item::Prose("answer".into()), you("wait", true), you("wait too", true)];
+        t.apply(&serde_json::json!({ "k": "unqueue" }));
+        assert_eq!(t.items.len(), 2);
+        assert!(is_yours(&you("one  two\nthree", false), "one two three"));
+        assert!(!is_yours(&you("one", false), "one more") && !is_yours(&you("", false), "") && !is_yours(&Item::Prose("a".into()), "a"));
+    }
     #[test]
     fn sending_does_not_move_the_chat() {
         use super::{settle, sending_at, Item};

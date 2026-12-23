@@ -328,12 +328,21 @@ impl Harness for Claude {
         if entries.is_empty() && std::fs::read_dir(dir).is_err() {
             return None;
         }
+        // a session that was moved here still starts with its old folder: one that fits the name wins
+        let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut other = None;
         for (name, _, is_file) in &entries {
             if *is_file && name.ends_with(".jsonl") {
                 if let Some(c) = extract_cwd_from_jsonl(&dir.join(name)) {
-                    return Some(c);
+                    if crate::m_projects::encode_project_path(&c).eq_ignore_ascii_case(&folder) {
+                        return Some(c);
+                    }
+                    other.get_or_insert(c);
                 }
             }
+        }
+        if other.is_some() {
+            return other;
         }
         // session subdirectories (UUID folders with subagent .jsonl files)
         for (name, is_dir, _) in &entries {

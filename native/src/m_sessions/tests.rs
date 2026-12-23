@@ -206,6 +206,59 @@ fn tx(id: &str, off: Value) -> Value {
     crate::m_transcript::cl_transcript(&json!(id), &off)
 }
 
+/// A moved chat belongs to the new project, also when that one has no other chats, and can be moved back.
+#[test]
+fn moving_a_session() {
+    let root = setup();
+    let projects = root.join("claude").join("projects");
+    let work = root.join("work");
+    let (a, b) = (work.join("one"), work.join("two"));
+    for d in [&a, &b] { std::fs::create_dir_all(d).unwrap(); }
+    let (a, b) = (a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned());
+    let (fa, fb) = (super::cache::encode_project_path(&a), super::cache::encode_project_path(&b));
+    std::fs::create_dir_all(projects.join(&fa)).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let stay = uuid::Uuid::new_v4().to_string();
+    for i in [&id, &stay] { append(&projects.join(&fa).join(format!("{i}.jsonl")), &user("u1", None, "movable", &a, "2026-01-01T00:00:00Z")); }
+    std::fs::create_dir_all(projects.join(&fa).join(&id).join("subagents")).unwrap();
+    super::refresh_folder(&fa, true);
+    let of = |i: &str| super::cached_session(i).and_then(|s| s["projectPath"].as_str().map(String::from));
+    let go = |i: &str, d: &str| handle("move-session", &Args(vec![json!(i), json!(d)])).unwrap().unwrap();
+    assert_eq!(of(&id).as_deref(), Some(a.as_str()));
+    assert_eq!(go(&id, &b), json!({ "ok": true }));
+    assert!(projects.join(&fb).join(&id).join("subagents").is_dir() && !projects.join(&fa).join(format!("{id}.jsonl")).exists());
+    super::refresh_folder(&fb, true);
+    assert_eq!((of(&id).as_deref(), of(&stay).as_deref()), (Some(b.as_str()), Some(a.as_str())));
+    // it goes on in the new folder, next to one that was always there
+    append(&projects.join(&fb).join(format!("{id}.jsonl")), &user("u2", Some("u1"), "more", &b, "2026-01-01T00:00:02Z"));
+    append(&projects.join(&fb).join("zz-first.jsonl"), &user("u1", None, "native", &b, "2026-01-01T00:00:00Z"));
+    super::refresh_folder(&fb, true);
+    assert_eq!(of(&id).as_deref(), Some(b.as_str()));
+    assert_eq!(go(&id, &a), json!({ "ok": true }));
+    assert_eq!(of(&id).as_deref(), Some(a.as_str()));
+    assert_eq!(go("not-there", &b), json!({ "none": true }));
+    assert!(go(&id, &work.join("gone").to_string_lossy())["error"].is_string() && go("..\\x", &b)["error"].is_string());
+}
+
+/// The first message was cancelled and another one sent: only that one is left. With an answer in between it stays.
+#[test]
+fn a_cancelled_first_message_is_gone() {
+    let root = setup();
+    let dir = root.join("claude").join("projects").join("C--synthetic-cancel");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (answered, left) in [(false, 1), (true, 3)] {
+        let id = uuid::Uuid::new_v4().to_string();
+        let f = dir.join(format!("{id}.jsonl"));
+        append(&f, &user("u1", None, "cancelled", "C:\\x", "2026-01-01T00:00:00Z"));
+        if answered { append(&f, &assistant("a1", "u1", "yes", "2026-01-01T00:00:01Z")); }
+        let at = tx(&id, json!(0))["offset"].clone();
+        append(&f, &user("u2", None, "sent", "C:\\x", "2026-01-01T00:00:02Z"));
+        assert_eq!(tx(&id, at)["reset"], json!(true));
+        let r = tx(&id, json!(0));
+        assert_eq!(r["records"].as_array().unwrap().len(), left, "{r}");
+    }
+}
+
 #[test]
 fn transcript_offsets_are_file_bytes() {
     let root = setup();

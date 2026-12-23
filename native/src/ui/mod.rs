@@ -14,6 +14,7 @@ mod menu;
 mod office;
 mod pages;
 mod panel; mod pasted;
+mod player;
 mod projects;
 mod terminal;
 #[cfg(feature = "testing")]

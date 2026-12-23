@@ -77,7 +77,7 @@ Download the installer for your system from the Releases page:
 
 | Your computer | File |
 |---|---|
-| Windows | `Relay-Windows-Setup-0.3.2.exe` |
+| Windows | `Relay-Windows-Setup-0.3.3.exe` |
 | Mac with Apple chip (M1–M4) | `Relay-Mac-arm64-0.2.2.dmg` |
 | Mac with Intel chip | `Relay-Mac-x64-0.2.2.dmg` |
 | Linux | `Relay-Linux-0.2.2.AppImage` |
@@ -97,7 +97,7 @@ cd native
 cargo run                             # start it
 cargo test -- --test-threads=1
 cargo build --release
-makensis -DVERSION=0.3.2 installer/relay-native.nsi   # the installer (NSIS 3)
+makensis -DVERSION=0.3.3 installer/relay-native.nsi   # the installer (NSIS 3)
 ```
 
 **Mac and Linux (0.2, web interface):** the app is in `rust/`, its interface in `public/`. The Build workflow in the Actions tab makes the installers.

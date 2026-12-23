@@ -1,6 +1,7 @@
 // Sessions: the session cache and its indexer, the watchers on every agent's session
 // folders, and the session handlers of main.js. Port of session-cache.js, session-indexer.js,
 // jsonl-scan.js, folder-index-state.js, session-preview.js and stats-refresh.js.
+use std::path::Path;
 use crate::m_db;
 use crate::m_harnesses::{self as harnesses, claude, io};
 use crate::util::{ok, Args, R};
@@ -133,6 +134,47 @@ fn get_projects(show_archived: bool) -> Vec<Value> {
     cache::build_projects(show_archived)
 }
 
+/// Moves a Claude session to the project `dir`: Claude looks for a chat under the folder it is started in.
+/// `{ none: true }` when it has no chat yet.
+fn move_session(id: &str, dir: &str) -> R {
+    let fail = |e: &str| Ok(json!({ "error": e }));
+    if !regex::Regex::new("^[A-Za-z0-9_-]{1,128}$").unwrap().is_match(id) { return fail("This session can't be moved"); }
+    if !Path::new(dir).is_dir() { return fail("That folder is not there anymore"); }
+    let root = claude::projects_dir();
+    let name = format!("{id}.jsonl");
+    let Some(from) = std::fs::read_dir(&root).ok().into_iter().flatten().flatten().map(|d| d.path()).find(|d| d.join(&name).is_file()) else { return Ok(json!({ "none": true })) };
+    let folder = cache::encode_project_path(dir);
+    let to = root.join(&folder);
+    let old = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !old.eq_ignore_ascii_case(&folder) {
+        if to.join(&name).exists() || to.join(id).exists() { return fail("That folder already has this session"); }
+        if let Err(e) = std::fs::create_dir_all(&to) { return fail(&format!("Could not move it: {e}")); }
+        // its agents and saved tool results are in a folder next to the chat
+        let side = from.join(id).is_dir();
+        if side { if let Err(e) = rename(&from.join(id), &to.join(id)) { return fail(&format!("Could not move it: {e}")); } }
+        if let Err(e) = rename(&from.join(&name), &to.join(&name)) {
+            if side { let _ = rename(&to.join(id), &from.join(id)); }
+            return fail(&format!("Could not move it: {e}"));
+        }
+    }
+    m_db::with(|c| {
+        store::set_folder_meta(c, &folder, Some(dir), 0.0);
+        store::move_session(c, id, &folder, dir, &to.join(&name).to_string_lossy());
+    });
+    log::info!("[move] {id}: {old} -> {folder}");
+    refresh_folder(&old, true);
+    refresh_folder(&folder, true);
+    Ok(json!({ "ok": true }))
+}
+/// A program that just ended can hold its files for a moment.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 0..10 {
+        if std::fs::rename(from, to).is_ok() { return Ok(()); }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    std::fs::rename(from, to)
+}
+
 fn trash_sessions(ids: &Value) -> R {
     // any plain id (no path characters): an odd id must still leave the index
     let re = regex::Regex::new("^[A-Za-z0-9_-]{1,128}$").unwrap();
@@ -236,6 +278,7 @@ pub fn handle(ch: &str, a: &Args) -> Option<R> {
         }
         "get-stats" => ok(stats::get_stats()),
         "refresh-stats" => ok(stats::refresh_stats()),
+        "move-session" => Some(move_session(&a.str(0), a.str(1).trim())),
         "cl-trash-sessions" => Some(trash_sessions(a.val(0))),
         _ => None,
     }

@@ -14,6 +14,8 @@ pub struct Card {
     term: Entity<TermView>,
     pub panel: Option<Panel>,
     rev: u64,
+    /// Relay is answering this panel itself: nothing of it is shown.
+    quiet: bool,
     text: Entity<InputState>,
     search: Entity<InputState>,
     typed: Option<std::time::Instant>,
@@ -84,7 +86,7 @@ impl Card {
             cx.subscribe_in(&text, window, |c, _, e: &InputEvent, window, cx| if matches!(e, InputEvent::PressEnter { .. }) { c.answer(window, cx); }),
             cx.subscribe(&search, |c, _, e: &InputEvent, _| if matches!(e, InputEvent::Change) { c.typed = Some(std::time::Instant::now()); }),
         ];
-        Self { term, panel: None, rev: u64::MAX, text, search, typed: None, chain: None, scroll: ScrollHandle::new(), focus: cx.focus_handle(), _subs: subs }
+        Self { term, panel: None, rev: u64::MAX, quiet: false, text, search, typed: None, chain: None, scroll: ScrollHandle::new(), focus: cx.focus_handle(), _subs: subs }
     }
     fn read(&mut self, cx: &mut Context<Self>) {
         let t = self.term.read(cx);
@@ -93,7 +95,15 @@ impl Card {
         let mut p = parse(&t.styled(0));
         // a panel taller than the window (/usage): its top has scrolled out of view
         if p.is_none() && !t.screen().iter().any(|l| l.trim_start().starts_with("─────")) { p = parse(&t.styled(120)); }
+        if self.quiet { p = None; }
         if p != self.panel { self.panel = p; cx.emit(Moved); cx.notify(); }
+    }
+    pub fn quiet(&self) -> bool { self.quiet }
+    pub fn set_quiet(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.quiet = on;
+        self.rev = u64::MAX;
+        self.read(cx);
+        cx.notify();
     }
     /// Called several times a second for the session on screen.
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {

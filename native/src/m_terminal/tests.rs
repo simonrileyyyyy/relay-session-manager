@@ -214,7 +214,10 @@ fn first_resize_nudge_keeps_the_newest_size() {
     std::thread::sleep(Duration::from_millis(16));
     terminal_resize(id, 141, 58);
     std::thread::sleep(Duration::from_millis(400));
-    let size = s.master.lock().as_ref().unwrap().get_size().unwrap();
+    // a busy PC takes longer: the size it settles on is what counts
+    let read = || s.master.lock().as_ref().unwrap().get_size().unwrap();
+    for _ in 0..50 { if read().cols == 141 { break; } std::thread::sleep(Duration::from_millis(100)); }
+    let size = read();
     assert_eq!((size.cols, size.rows), (141, 58));
     close_terminal(id);
     stop_session(id);

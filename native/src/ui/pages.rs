@@ -271,7 +271,7 @@ impl Pages {
         let l = |k: &str, d: &str| { let v = s(&self.look, k); if v.is_empty() { d.to_string() } else { v.to_string() } };
         let font = l("font", "hud");
         let hand = cx.text_system().all_font_names().iter().any(|f| f == theme::HAND);
-        let accent = l("theme", "lime");
+        let accent = l("theme", "lime"); let reopen = l("reopen", "");
         let mut v = vec![
             Self::group("New sessions").into_any_element(),
             Self::option("Model", "Which Claude new sessions start with.", self.seg("model", MODELS, &g("model"), true, cx)).into_any_element(),
@@ -301,6 +301,7 @@ impl Pages {
             }))).into_any_element());
         }
         v.push(Self::group("Relay").into_any_element());
+        v.push(Self::option("Continue sessions", "When Relay opens or restarts, the sessions that were running start again by themselves.", self.seg("reopen", &[("", "Off"), ("on", "On")], &reopen, false, cx)).into_any_element());
         if crate::m_updater::RUST_BUILD_UPDATES_ENABLED {
             let auto = self.seg("autoUpdate", &[("", "Automatic"), ("off", "Manual")], &upd, true, cx);
             v.push(Self::option("Install updates", "Automatic downloads new versions and installs them when you close Relay.", auto).into_any_element());

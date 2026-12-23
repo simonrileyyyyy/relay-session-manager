@@ -93,6 +93,10 @@ pub fn slim(o: &Value) -> Option<Value> {
         };
         return Some(json!({ "k": "user", "parts": [{ "t": "text", "v": v }], "uuid": Value::Null }));
     }
+    // Up took the waiting messages back into the box
+    if ty == "queue-operation" && o.get("operation").and_then(|x| x.as_str()) == Some("popAll") {
+        return Some(json!({ "k": "unqueue" }));
+    }
     let uuid = if t(o.get("uuid")) { o["uuid"].clone() } else { Value::Null };
     if ty == "attachment" {
         if let Some(att) = o.get("attachment").filter(|x| t(Some(x))) {
@@ -514,6 +518,8 @@ fn transcript_inner(id: &str, offset: &Value) -> Result<Value, String> {
                 }
             }
         }
+        // the first message was cancelled before any answer and another one took its place
+        if start == 0 && earliest > 0 && parent_of(&objs[earliest]).is_none() && !objs[..earliest].iter().any(|o| in_chain(o) && ty(o) == "assistant") { earliest = 0; }
         let kept: Vec<&Value> = match last_idx {
             None => objs.iter().collect(),
             Some(_) => objs.iter().enumerate().filter(|(i, o)| !in_chain(o) || *i < earliest || live.contains(&uuid_of(o))).map(|(_, o)| o).collect(),

@@ -162,6 +162,10 @@ pub fn update_ai_title(c: &Connection, id: &str, title: Option<&str>, runtime: &
 pub fn delete_cached_session(c: &Connection, id: &str) {
     exec(c, "DELETE FROM session_cache WHERE sessionId = ?", &[&id]);
 }
+pub fn move_session(c: &Connection, id: &str, folder: &str, project: &str, file: &str) {
+    exec(c, "UPDATE session_cache SET folder = ?, projectPath = ?, sessionFile = ? WHERE sessionId = ?", &[&folder, &project, &file, &id]);
+    exec(c, "UPDATE search_map SET folder = ? WHERE type = 'session' AND id = ?", &[&folder, &id]);
+}
 pub fn delete_cached_folder(c: &Connection, folder: &str) {
     exec(c, "DELETE FROM session_cache WHERE folder = ?", &[&folder]);
     exec(c, "DELETE FROM cache_meta WHERE folder = ?", &[&folder]);

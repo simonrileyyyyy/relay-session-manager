@@ -1,6 +1,6 @@
 [package]
 name = "relay-native"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2024"
 
 [features]
@@ -51,10 +51,12 @@ zstd = "0.13"
 sha1 = "0.11"
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 roxmltree = "0.21.3"
-rodio = "0.23.0"
+image = { version = "0.25", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_Registry"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_Registry", "Win32_System_Threading"] }
+# videos and sounds
+windows = { version = "0.62", features = ["Foundation", "Graphics_DirectX_Direct3D11", "Media_Core", "Media_Playback", "Storage_FileProperties", "Storage_Streams", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

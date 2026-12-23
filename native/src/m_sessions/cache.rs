@@ -109,7 +109,14 @@ pub fn plan_folder_refresh(folder: &str, force: bool) -> Option<Plan> {
         return None;
     }
     let index_mtime_ms = folder_index_mtime(&dir);
-    let folder_project = h.derive_project_path(&dir);
+    let mut folder_project = h.derive_project_path(&dir);
+    // only moved sessions in it: which project it is was written down when they were moved
+    if h.folder_prefix().is_none() && folder_project.as_deref().is_some_and(|p| !encode_project_path(p).eq_ignore_ascii_case(folder)) {
+        let known = m_db::with(|c| store::all_folder_meta(c)).into_iter().find(|(f, _)| f == folder).and_then(|(_, m)| m.project_path);
+        if let Some(k) = known.filter(|k| encode_project_path(k).eq_ignore_ascii_case(folder)) {
+            folder_project = Some(k);
+        }
+    }
     if h.groups_by_project() && folder_project.is_none() {
         m_db::with(|c| store::set_folder_meta(c, folder, None, index_mtime_ms));
         return None;

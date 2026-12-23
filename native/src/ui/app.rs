@@ -40,6 +40,43 @@ impl Early {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum State { Needs, Working, Live, Idle }
 
+/// Continuing the sessions that were running when Relay closed (Settings, "Continue sessions").
+#[derive(Default)]
+struct Again {
+    ready: bool,
+    left: Vec<String>,
+    front: Option<String>,
+    /// the Relay that ran them
+    owner: u32,
+    waited: u32,
+    next: Option<Instant>,
+    saved: Value,
+    changed: Option<Instant>,
+}
+fn ids_of(v: &Value) -> Vec<String> { v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() }
+/// What starts Claude in the mode its screen showed.
+fn mode_opts(seen: Option<&str>) -> Map<String, Value> {
+    let m = match seen { Some("Auto") => "auto", Some("Accept edits") => "acceptEdits", Some("Plan") => "plan", Some("Manual") => "manual", _ => return Map::new() };
+    Map::from_iter([("permissionMode".to_string(), json!(m))])
+}
+/// Whether process `pid` is a Relay that is still open.
+#[cfg(windows)]
+fn relay_runs(pid: u32) -> bool {
+    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
+    if pid == 0 { return false; }
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() { return false; }
+        let (mut buf, mut len, mut code) = ([0u16; 1024], 1024u32, 0u32);
+        let named = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) != 0;
+        let open = GetExitCodeProcess(h, &mut code) != 0 && code == 259;
+        CloseHandle(h);
+        let path = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+        named && open && path.rsplit('\\').next().is_some_and(|f| f.starts_with("relay"))
+    }
+}
+#[cfg(not(windows))]
+fn relay_runs(_: u32) -> bool { false }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sess { id: String, title: String, dir: String, pub runtime: String, modified: i64, pinned: bool, shell: bool, messages: u64 }
 
@@ -102,6 +139,8 @@ pub struct Relay {
     ask: Option<Ask>,
     toast: Option<(SharedString, Instant)>,
     zoom: Option<ImageSource>,
+    /// A video shown large over everything.
+    watch: Option<Entity<super::player::Player>>,
     /// a pasted text, shown whole
     reading: Option<super::pasted::Open>,
     kit: Option<Kit>,
@@ -116,6 +155,8 @@ pub struct Relay {
     pushed: Option<(String, Instant)>,
     /// the message on its way there must not wait its turn
     push_next: Option<String>,
+    /// when you last pressed a key that cancels or takes back a message
+    taken_back: Option<Instant>,
     /// Ctrl+X was pressed: the next key belongs to it; and Esc, for a second one
     chord: Option<Instant>,
     esc: Option<Instant>,
@@ -127,6 +168,17 @@ pub struct Relay {
     window: AnyWindowHandle,
     /// The session that is being dragged in the sidebar.
     held: Option<String>,
+    /// Where it would land: the group, and before which of its sessions.
+    aim: Option<(String, usize)>,
+    /// The sessions of each group as they are listed.
+    groups: HashMap<String, Vec<String>>,
+    /// The project being dragged, the place it would get, and the projects as they are listed.
+    held_dir: Option<String>,
+    aim_dir: Option<usize>,
+    dirs: Vec<String>,
+    list_at: ScrollHandle,
+    /// How fast the list moves while you drag near its top or bottom.
+    edge: f32,
     /// The running agent your next message goes to, and its session.
     pub to: Option<(String, Live)>,
     /// The session whose list of agents is being worked right now.
@@ -148,6 +200,7 @@ pub struct Relay {
     drag: Option<Drag>,
     loaded: bool,
     power: Value,
+    again: Again,
     page: Option<(Entity<Pages>, Subscription)>,
     look: Value,
     fresh: Option<Fresh>,
@@ -237,22 +290,48 @@ pub fn is_rule(l: &str) -> bool {
     let n = v.chars().filter(|c| *c == '─' || *c == '━').count();
     v.chars().take(3).filter(|c| *c == '─' || *c == '━').count() == 3 && n >= 8.max((v.chars().count() as f32 * 0.6) as usize)
 }
+/// The line where something dragged in the list would land.
+fn drop_line(top: f32) -> AnyElement {
+    div().relative().h(px(0.)).child(div().absolute().left(px(2.)).right(px(2.)).top(px(top)).h(px(2.)).rounded(px(1.)).bg(theme::accent())).into_any_element()
+}
 /// A session being dragged up or down its section. The row itself moves, so nothing hangs on the pointer.
 #[derive(Clone)]
-struct Carried { id: String, key: String }
-impl Render for Carried { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div() } }
+struct Carried { id: String, key: String, title: String, grab: Point<Pixels> }
+/// A project's heading being dragged: the whole project moves up or down.
+#[derive(Clone)]
+struct CarriedDir { dir: String, card: Carried }
+impl Render for CarriedDir {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement { self.card.look(window, cx) }
+}
+impl Render for Carried {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement { self.look(window, cx) }
+}
+impl Carried {
+    fn look(&self, _: &Window, _: &App) -> impl IntoElement + use<> {
+        // below the pointer, so that the line stays in sight
+        div().pl(self.grab.x + px(14.)).pt(self.grab.y + px(12.)).child(div().max_w(px(240.)).h(px(28.)).px(px(10.)).flex().items_center().rounded(px(4.)).bg(theme::plate3()).border_1().border_color(theme::line2())
+            .font_family(theme::body()).text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(theme::t1()).child(div().min_w_0().truncate().child(self.title.clone())))
+    }
+}
 /// Your own order first to last; sessions that are not in it yet go on top, newest first as they come in.
 fn arrange<T>(items: &mut [T], mine: &[String], id: impl Fn(&T) -> &str) {
     items.sort_by_key(|x| mine.iter().position(|m| m == id(x)).map_or(0, |i| i + 1));
 }
-/// Moves `id` to where `to` is now.
-fn shift(ids: &mut Vec<String>, id: &str, to: &str) -> bool {
-    let at = |x: &str| ids.iter().position(|i| i == x);
-    let (Some(a), Some(b)) = (at(id), at(to)) else { return false };
-    if a == b { return false; }
-    let x = ids.remove(a);
-    ids.insert(b, x);
-    true
+/// Puts `id` before the one that is at `at` now (at the end: after the last).
+fn put_at(ids: &mut Vec<String>, id: &str, at: usize) {
+    let was = ids.iter().position(|i| i == id);
+    if let Some(a) = was { ids.remove(a); }
+    let at = if was.is_some_and(|a| a < at) { at - 1 } else { at };
+    ids.insert(at.min(ids.len()), id.into());
+}
+/// `now` is the new order of what is shown. What was in the old order but isn't shown right now stays behind the one it followed.
+fn keep_hidden(mut now: Vec<String>, old: &[String]) -> Vec<String> {
+    for (i, m) in old.iter().enumerate() {
+        if now.contains(m) { continue; }
+        let at = i.checked_sub(1).and_then(|p| now.iter().position(|n| *n == old[p])).map_or(0, |p| p + 1);
+        now.insert(at, m.clone());
+    }
+    now
 }
 /// Can the agent take a message? Not while it starts, asks something or has quit.
 pub fn screen_state(rows: &[String]) -> Screen {
@@ -263,6 +342,12 @@ pub fn screen_state(rows: &[String]) -> Screen {
     if ASK.is_match(&t) { return Screen::Asking; }
     if rows.iter().filter(|r| is_rule(r)).count() < 2 { return Screen::Starting; }
     Screen::Ready
+}
+/// Claude's "Switch model?" is on screen; true when its cursor is on "Yes".
+pub fn switch_ask(rows: &[String]) -> Option<bool> {
+    let at = rows.iter().rposition(|r| r.contains("Switch model?"))?;
+    if screen_state(rows) != Screen::Asking { return None; }
+    Some(rows[at..].iter().any(|r| r.trim_start().starts_with('❯') && r.contains("Yes")))
 }
 /// What is typed in the agent's own box: the lines between the last two rules.
 pub fn typed_text(rows: &[String]) -> String {
@@ -325,7 +410,7 @@ impl Relay {
         let mut me = Self {
             placed: HashMap::new(), folders: vec![], seen: None, swipe: None, listed: vec![], pending: vec![], open: HashMap::new(), active: None, live: HashSet::new(), busy: HashSet::new(), attention: HashSet::new(), order: HashMap::new(),
             closed_secs: HashSet::new(), expanded: HashSet::new(), modes: HashMap::new(), mode: Mode::Split, meters: vec![], search, hits: HashSet::new(), search_no: 0, update: Value::Null, composer, drafts: HashMap::new(), files: HashMap::new(),
-            rename: None, ask: None, toast: None, zoom: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, to: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
+            rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
         };
         me.restore_prefs(cx);
         me.load(cx);
@@ -354,7 +439,17 @@ impl Relay {
         let job = ask(cx, "get-setting", vec![json!("nativeLook")]);
         cx.spawn(async move |this, cx| {
             let look = job.await;
+            let on = look["reopen"] == "on";
             let _ = this.update(cx, |t, cx| t.set_look(look, cx));
+            // the sessions that were running when Relay closed
+            let Ok(job) = this.update(cx, |_, cx| ask(cx, "get-setting", vec![json!("nativeRunning")])) else { return };
+            let was = job.await;
+            let _ = this.update(cx, |t, _| {
+                t.again.saved = was.clone();
+                if on { t.again.left = ids_of(&was["ids"]); t.again.front = was["active"].as_str().map(String::from); }
+                t.again.owner = was["pid"].as_u64().unwrap_or(0) as u32;
+                t.again.ready = true;
+            });
         }).detach();
     }
     fn set_look(&mut self, look: Value, cx: &mut Context<Self>) {
@@ -527,6 +622,7 @@ impl Relay {
     }
 
     fn tick(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_again(n, window, cx);
         // loading: is the program itself on screen yet?
         let mut redraw = false;
         for o in self.open.values_mut().filter(|o| !o.up) {
@@ -589,6 +685,7 @@ impl Relay {
 
     fn show(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.active.as_deref() != Some(id) {
+            super::player::hush(cx);
             if let Some(old) = self.active.take() { self.drafts.insert(old, self.composer.read(cx).value().to_string()); }
             let draft = self.drafts.remove(id).unwrap_or_default();
             let name = self.find(id).map(|s| agent_label(&s.runtime)).unwrap_or("Claude");
@@ -623,6 +720,7 @@ impl Relay {
         let card = cx.new(|cx| Card::new(term.clone(), window, cx));
         let files = cx.new(|cx| Files::new(sess.id.clone(), sess.dir.clone(), window, cx));
         let subs = vec![cx.subscribe_in(&files, window, |t, _, e: &FilesEvent, window, cx| match e {
+            FilesEvent::Grow(p) => t.watch(p.clone(), cx),
             FilesEvent::Say(s) => t.say(s.clone(), cx),
             FilesEvent::Folder(d) => t.add_dir(d.clone(), window, cx),
             FilesEvent::Ask(q) => { let old = t.composer.read(cx).value().trim_end().to_string(); t.put(if old.is_empty() { q.clone() } else { format!("{old}\n\n{q}") }, window, cx); }
@@ -634,7 +732,7 @@ impl Relay {
         self.open.insert(sess.id.clone(), Open { sess, term, chat, card, files, started: Instant::now(), up: false, early: Early::Not, text_at: None, closed: None, pics: (0, vec![]), draft: (String::new(), Instant::now()), taken: String::new(), had: Default::default(), typing: Rc::default(), _subs: subs });
     }
     fn on_chat(&mut self, _: &Entity<ChatView>, e: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match e { ChatEvent::Open(p) => self.open_path(p.clone(), window, cx), ChatEvent::Act(d, p) => self.path_do(*d, p.clone(), window, cx), ChatEvent::Read(t) => { self.reading = Some(super::pasted::Open::new(t.clone())); cx.notify(); } ChatEvent::Zoom(i) => { self.zoom = Some(i.clone().into()); cx.notify(); } }
+        match e { ChatEvent::Grow(p) => self.watch(p.clone(), cx), ChatEvent::Open(p) => self.open_path(p.clone(), window, cx), ChatEvent::Act(d, p) => self.path_do(*d, p.clone(), window, cx), ChatEvent::Read(t) => { self.reading = Some(super::pasted::Open::new(t.clone())); cx.notify(); } ChatEvent::Zoom(i) => { self.zoom = Some(i.clone().into()); cx.notify(); } }
     }
     /// The whole path of one seen in the open session, and its line.
     fn full(&self, p: &str) -> (String, Option<u32>) {
@@ -660,6 +758,13 @@ impl Relay {
         let file = std::path::Path::new(&path).is_file();
         if !file && !std::path::Path::new(&path).is_dir() { return self.say("That file is not there any more", cx); }
         if !file { ask(cx, "open-path", vec![json!(path)]).detach(); return; }
+        if self.look["fileOpen"] != "app" && super::player::plays(&path) {
+            let p = cx.new(|cx| super::player::Player::new(path, cx));
+            p.update(cx, |p, cx| p.toggle(cx));
+            return self.watch(p, cx);
+        }
+        // documents Relay can't show
+        if matches!(path.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "pdf" | "doc" | "xls" | "ppt" | "rtf" | "odt" | "ods" | "odp" | "epub") { ask(cx, "rl-open-file", vec![json!(path)]).detach(); return; }
         let Some(a) = self.active.clone().filter(|_| self.look["fileOpen"] != "app") else { ask(cx, "rl-open-file", vec![json!(path)]).detach(); return };
         let Some(o) = self.open.get(&a) else { return };
         o.files.clone().update(cx, |f, cx| f.show(path, line, window, cx));
@@ -668,6 +773,15 @@ impl Relay {
         cx.notify();
     }
 
+    fn watch(&mut self, p: Entity<super::player::Player>, cx: &mut Context<Self>) {
+        self.unwatch(cx);
+        p.update(cx, |p, cx| { p.big = true; cx.notify(); });
+        self.watch = Some(p);
+        cx.notify();
+    }
+    fn unwatch(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = self.watch.take() { p.update(cx, |p, cx| { p.big = false; p.pause(cx); cx.notify(); }); cx.notify(); }
+    }
     /// A picture was pasted into the terminal: keep it, so "[Image #N]" can show it before the message is sent.
     fn saw_picture(&mut self, cx: &mut Context<Self>) {
         let (Some(id), job) = (self.active.clone(), ask(cx, "rl-clipboard-image", vec![])) else { return };
@@ -692,6 +806,50 @@ impl Relay {
         self.mount(sess.clone(), window, cx);
         self.show(&id, window, cx);
         self.start(sess, false, Map::new(), cx);
+    }
+    /// Continues the sessions that were running last time, one after the other, and remembers which ones run now.
+    fn run_again(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.again.ready || !self.loaded || n % 5 != 0 { return; }
+        if !self.again.left.is_empty() && self.again.next.is_none_or(|at| at <= Instant::now()) {
+            // the Relay that ran them can still be closing; if it stays open they are its sessions
+            if self.again.owner != std::process::id() && relay_runs(self.again.owner) {
+                self.again.waited += 1;
+                self.again.next = Some(Instant::now() + Duration::from_secs(1));
+                if self.again.waited > 15 { log::info!("[reopen] another Relay is still open, nothing continued"); self.again.left.clear(); }
+                return;
+            }
+            // the one you were looking at comes first
+            let at = self.again.left.iter().position(|i| Some(i) == self.again.front.as_ref()).unwrap_or(0);
+            let id = self.again.left.remove(at);
+            if let Some(sess) = self.find(&id).filter(|s| !s.shell && !self.open.contains_key(&s.id)) {
+                log::info!("[reopen] {id}");
+                let mode = mode_opts(self.again.saved["modes"][&id].as_str());
+                self.mount(sess.clone(), window, cx);
+                if self.active.is_none() && self.again.front.as_deref() == Some(&id) { self.show(&id, window, cx); }
+                self.start(sess, false, mode, cx);
+                self.again.next = Some(Instant::now() + Duration::from_millis(1500));
+                cx.notify();
+            }
+        }
+        let mut ids: Vec<String> = self.open.values().filter(|o| o.closed.is_none() && !o.sess.shell).map(|o| o.sess.id.clone()).chain(self.again.left.iter().cloned()).collect();
+        ids.sort(); ids.dedup();
+        // Claude forgets the mode it was in when it continues a chat
+        let modes: Map<String, Value> = ids.iter().filter_map(|i| {
+            let rows = self.open.get(i).filter(|o| o.sess.runtime == "claude").map(|o| o.term.read(cx).screen()).unwrap_or_default();
+            // a menu can cover it for a while; at the message box it is there, or there is none
+            let old = || self.again.saved["modes"].get(i).filter(|_| screen_state(&rows) != Screen::Ready).cloned();
+            Some((i.clone(), kit::mode(&rows).map(|m| json!(m)).or_else(old)?))
+        }).collect();
+        let now = json!({ "ids": ids, "modes": modes, "active": self.active, "pid": std::process::id() });
+        if now == self.again.saved { self.again.changed = None; return; }
+        // a second Relay without sessions leaves the first one's list alone
+        if ids.is_empty() && self.again.owner != std::process::id() && relay_runs(self.again.owner) { return; }
+        // sessions that end because Windows is closing everything are not taken off the list
+        let fewer = ids_of(&self.again.saved["ids"]).iter().any(|i| !ids.contains(i));
+        if fewer && self.again.changed.get_or_insert_with(Instant::now).elapsed() < Duration::from_secs(4) { return; }
+        self.again.changed = None;
+        self.again.saved = now.clone();
+        ask(cx, "set-setting", vec![json!("nativeRunning"), now]).detach();
     }
     /// Starts the agent (or continues its chat) with the same defaults as Settings.
     fn start(&mut self, sess: Sess, fresh: bool, extra: Map<String, Value>, cx: &mut Context<Self>) {
@@ -810,10 +968,14 @@ impl Relay {
     }
     fn restart(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let i = id.clone();
+        let mode = mode_opts(self.open.get(&id).filter(|o| o.sess.runtime == "claude").and_then(|o| kit::mode(&o.term.read(cx).screen())));
         self.stop_then(vec![id], window, cx, move |t, ok, window, cx| {
             if !ok { return t.say("It did not stop. Try again", cx); }
-            if let Some(o) = t.open.get_mut(&i) { o.closed = Some(String::new()); }
-            t.open_session(i, window, cx);
+            let Some(sess) = t.find(&i) else { return };
+            t.open.remove(&i);
+            t.mount(sess.clone(), window, cx);
+            t.show(&i, window, cx);
+            t.start(sess, false, mode, cx);
         });
     }
     fn delete(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -867,7 +1029,12 @@ impl Relay {
         let Some(d) = o.term.read(cx).draft() else { return };
         if d != o.draft.0 { o.draft = (d, Instant::now()); return; }
         // settled: not while a key or one of Relay's own commands is still coming in
-        if !shown || d == o.taken || o.draft.1.elapsed() < Duration::from_millis(400) { return; }
+        if o.draft.1.elapsed() < Duration::from_millis(400) { return; }
+        if !d.is_empty() {
+            let t = o.term.read(cx);
+            if kit::status(&t.screen()).is_none() { if let Some((text, _)) = super::pasted::resolve(&d, &t.pastes) { o.chat.update(cx, |c, cx| c.cancelled(&text, cx)); } }
+        }
+        if !shown || d == o.taken { return; }
         // with a picture, or a paste from before Relay was opened, it stays in the terminal
         let (text, pastes) = match super::pasted::resolve(&d, &o.term.read(cx).pastes) { Some(x) => { o.taken = d; x } None => { o.taken.clear(); Default::default() } };
         let was = std::mem::replace(&mut o.had, (text.clone(), pastes.clone()));
@@ -885,6 +1052,7 @@ impl Relay {
         let text = self.composer.read(cx).value().to_string();
         let body = text.trim_end_matches('\n').to_string();
         let files = self.files.get(&id).cloned().unwrap_or_default();
+        if o.card.read(cx).quiet() { return self.say("Wait until the model is switched", cx); }
         if o.card.read(cx).panel.as_ref().is_some_and(|p| !p.side) || o.up && screen_state(&o.term.read(cx).screen()) == Screen::Asking {
             if body.trim().is_empty() { return send("terminal-input", vec![json!(id), json!("\r")]); }
             return self.say("Finish or close the open panel first", cx);
@@ -954,9 +1122,14 @@ impl Relay {
             if !body.is_empty() { wait(gap).await; }
             put("\r".into());
             // Enter can be swallowed while a long paste settles: look, and press it again if the text is still there
+            // (unless you cancelled it: then it is back in the box because you wanted that)
+            let entered = Instant::now();
             let probe: String = squash(body.lines().next().unwrap_or("")).chars().take(24).collect();
             for _ in 0..6 {
-                wait(1300).await;
+                for _ in 0..13 {
+                    wait(100).await;
+                    if this.read_with(cx, |t, _| t.taken_back.is_some_and(|at| at > entered)).unwrap_or(true) { return; }
+                }
                 let Some(rows) = screen(&mut cx.clone()) else { return };
                 if screen_state(&rows) != Screen::Ready { continue; }
                 let now = typed_text(&rows);
@@ -1123,6 +1296,10 @@ impl Relay {
         self.switch_now(id, what, v, label, cx);
     }
     fn switch_now(&mut self, id: String, what: &'static str, v: &'static str, label: &'static str, cx: &mut Context<Self>) {
+        // Relay has asked already: Claude's own "Switch model?" is answered for you and not shown again
+        let card = self.open.get(&id).filter(|_| what == "model").map(|o| (o.card.clone(), Typing::new(&o.typing)));
+        if card.as_ref().is_some_and(|c| c.0.read(cx).quiet()) { return; }
+        if let Some((c, _)) = &card { c.update(cx, |c, cx| c.set_quiet(true, cx)); }
         cx.spawn(async move |this, cx| {
             let wait = |ms| cx.background_executor().timer(Duration::from_millis(ms));
             let put = |s: &str| send("terminal-input", vec![json!(id), json!(s)]);
@@ -1138,18 +1315,41 @@ impl Relay {
             } else {
                 put("\x15"); wait(150).await; // clear Claude's own input line
                 put(&format!("/{what} {v}")); wait(250).await;
-                put("\r"); wait(1100).await;
-                if what == "model" && rows(cx).iter().any(|r| r.contains("Switch model?")) { put("\r"); wait(900).await; }
+                put("\r");
+                if what == "model" {
+                    let mut answered = false;
+                    for _ in 0..25 {
+                        wait(100).await;
+                        match switch_ask(&rows(cx)) {
+                            Some(true) if !answered => { answered = true; wait(150).await; put("\r"); }
+                            None if answered => break,
+                            _ => {}
+                        }
+                    }
+                    // not answered after all: the card comes back and you decide
+                    if switch_ask(&rows(cx)).is_some() { said = Some("Claude is still asking about the switch".into()); }
+                } else { wait(1100).await; }
             }
             let _ = this.update(cx, |t, cx| {
+                if let Some((c, _)) = &card { c.update(cx, |c, cx| c.set_quiet(false, cx)); }
                 if said.is_none() && what != "mode" { t.picked.insert((id.clone(), what), (label.to_string(), Instant::now())); }
                 t.say(said.unwrap_or(format!("{}: {label}", what[..1].to_uppercase() + &what[1..])), cx);
             });
         }).detach();
     }
     fn keystroke(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        if ["escape", "up"].contains(&k.key.as_str()) || k.key == "c" && k.modifiers.control { self.taken_back = Some(Instant::now()); self.push_next = None; }
         let (in_box, in_search) = (self.composer.read(cx).focus_handle(cx).is_focused(window), self.kit_q.read(cx).focus_handle(cx).is_focused(window));
+        if let Some(p) = self.watch.clone() {
+            match k.key.as_str() { "escape" => self.unwatch(cx), "space" => p.update(cx, |p, cx| p.toggle(cx)), _ => {} }
+            return cx.stop_propagation();
+        }
         if k.key == "escape" && (self.zoom.is_some() || self.reading.is_some() || self.ask.is_some() || self.drop.is_some()) { self.zoom = None; self.reading = None; self.ask = None; self.close_drop(cx); cx.notify(); cx.stop_propagation(); return; }
+        // a question is open: Enter says yes (what stops or deletes something needs a click), and nothing goes to what is behind it
+        if let Some(a) = &self.ask {
+            if k.key == "enter" && !a.danger { if let Some(f) = self.ask.take().and_then(|mut a| a.run.take()) { f(self, window, cx); } cx.notify(); }
+            return cx.stop_propagation();
+        }
         // wherever the cursor is, as long as the button for it is on the screen
         let bare = self.page.is_none() && self.fresh.is_none() && self.ask.is_none() && self.zoom.is_none() && self.reading.is_none() && self.mode() != Mode::Terminal;
         // Claude's own key for it: what is queued goes now, and what is in the box with it
@@ -1416,9 +1616,10 @@ impl Relay {
         let back = if on { theme::paper() } else { theme::plate2() };
         let soft = if on { theme::ink().opacity(0.55) } else { theme::t4() };
         let act = |name: &'static str, icon: &'static str| div().id(name).size(px(26.)).flex().items_center().justify_center().rounded(px(4.)).hover(|s| s.bg(hsla(0., 0., 0.5, 0.2))).child(Self::icon(icon, 14., if on { theme::ink() } else { theme::t2() }));
-        let loose = key != "_needs" && all.len() > 1 && self.search.read(cx).value().is_empty();
+        let loose = key != "_needs" && self.search.read(cx).value().is_empty();
         let held = self.held.as_deref() == Some(&s.id) && cx.has_active_drag();
-        let (key, all, id3) = (key.to_string(), all.clone(), id.clone());
+        let (key, n) = (key.to_string(), all.iter().position(|i| *i == s.id).unwrap_or(0));
+        let carried = Carried { id: id.clone(), key: key.clone(), title: s.title.clone(), grab: Default::default() };
         div().id(SharedString::from(format!("row-{id}"))).group("row").relative().flex().items_center().gap(px(12.)).h(px(34.)).pl(px(14.)).pr(px(8.)).rounded(px(5.)).overflow_hidden().cursor_pointer().text_size(px(15.)).font_weight(FontWeight::MEDIUM)
             .when(on, |d| d.bg(back).child(div().absolute().left_0().right_0().bottom_0().h(px(3.)).bg(hsla(0., 0., 0., 0.22)))).when(!on, |d| d.hover(|s| s.bg(theme::plate2())))
             .child(self.mark(&s.id, on))
@@ -1428,21 +1629,127 @@ impl Relay {
             .child(div().absolute().right(px(6.)).top(px(4.)).pl(px(10.)).flex().gap(px(2.)).bg(back).invisible().group_hover("row", |s| s.visible())
                 .child(act("pin", if pinned { "pinOn" } else { "pin" }).on_click(cx.listener(move |t, _, _, cx| { cx.stop_propagation(); t.act("toggle-star", vec![json!(id2)], cx) })))
                 .child(act("more", "dots").on_click(move |e, window, cx| { cx.stop_propagation(); super::menu::open(session_menu(PopupMenu::default(), &sess2, running, &me2), e.position(), Some(at.get()), window, cx) })))
-            .when(held && !on, |d| d.bg(theme::plate3())).when(held, |d| d.cursor_grabbing())
+            .when(held, |d| d.opacity(0.4).cursor_grabbing())
             .when(loose, |d| {
-                let k = key.clone();
-                d.on_drag(Carried { id: id.clone(), key: key.clone() }, |c, _, _, cx| cx.new(|_| c.clone())).on_drag_move::<Carried>(cx.listener(move |t, e: &DragMoveEvent<Carried>, _, cx| {
-                    let c = e.drag(cx).clone();
-                    if c.key != k { return; }
-                    if t.held.as_ref() != Some(&c.id) { t.held = Some(c.id.clone()); cx.notify(); }
-                    let (y, b) = (e.event.position.y, e.bounds);
-                    if y < b.top() || y >= b.bottom() || c.id == id3 { return; }
-                    let mut ids = all.to_vec();
-                    if shift(&mut ids, &c.id, &id3) { t.placed.insert(k.clone(), ids); t.save_prefs(cx); cx.notify(); }
+                d.on_drag(carried, |c, grab, _, cx| cx.new(|_| Carried { grab, ..c.clone() })).on_drag_move::<Carried>(cx.listener(move |t, e: &DragMoveEvent<Carried>, _, cx| {
+                    let (p, b) = (e.event.position, e.bounds);
+                    if b.contains(&p) { t.aim_at(&key, if p.y < b.center().y { n } else { n + 1 }, cx); }
                 }))
             })
             .on_click({ let id = id.clone(); cx.listener(move |t, _, window, cx| t.open_session(id.clone(), window, cx)) })
             .row_menu(place, move |m, _, _| session_menu(m, &sess, running, &me)).into_any_element()
+    }
+    // ---- dragging a session
+    fn aim_at(&mut self, key: &str, n: usize, cx: &mut Context<Self>) {
+        if self.aim.as_ref().is_some_and(|a| a.0 == key && a.1 == n) { return; }
+        self.aim = Some((key.into(), n));
+        cx.notify();
+    }
+    /// Only Claude keeps its chats by folder, so only those can go to another one.
+    fn may_go(&self, id: &str, key: &str) -> bool { key == "_pinned" || self.find(id).is_some_and(|s| s.dir == key || (s.runtime == "claude" && !s.shell)) }
+    fn drag_list(&mut self, e: &DragMoveEvent<Carried>, cx: &mut Context<Self>) {
+        let id = e.drag(cx).id.clone();
+        if self.held.as_ref() != Some(&id) { (self.held, self.held_dir) = (Some(id), None); cx.notify(); }
+        let (p, b) = (e.event.position, e.bounds);
+        if !b.contains(&p) && self.aim.take().is_some() { cx.notify(); }
+        self.scroll_edge(p, b, cx);
+    }
+    fn drag_dir(&mut self, e: &DragMoveEvent<CarriedDir>, cx: &mut Context<Self>) {
+        let dir = e.drag(cx).dir.clone();
+        if self.held_dir.as_ref() != Some(&dir) { (self.held_dir, self.held) = (Some(dir), None); cx.notify(); }
+        let (p, b) = (e.event.position, e.bounds);
+        if !b.contains(&p) && self.aim_dir.take().is_some() { cx.notify(); }
+        self.scroll_edge(p, b, cx);
+    }
+    fn dropped_dir(&mut self, c: &CarriedDir, cx: &mut Context<Self>) {
+        self.held_dir = None;
+        cx.notify();
+        let Some(n) = self.aim_dir.take() else { return };
+        let mut now = self.dirs.clone();
+        put_at(&mut now, &c.dir, n);
+        if now == self.dirs { return; }
+        let old = self.placed.get("_dirs").cloned().unwrap_or_default();
+        self.placed.insert("_dirs".into(), keep_hidden(now, &old));
+        self.save_prefs(cx);
+    }
+    /// Near its upper or lower end the list moves along while something is dragged.
+    fn scroll_edge(&mut self, p: Point<Pixels>, b: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let was = self.edge;
+        let (up, down) = (f32::from(p.y - b.top()), f32::from(b.bottom() - p.y));
+        self.edge = if p.x < b.left() || p.x > b.right() { 0. } else if up < 40. { (40. - up).min(40.) / 4. } else if down < 40. { -(40. - down).min(40.) / 4. } else { 0. };
+        if was != 0. || self.edge == 0. { return; }
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(16)).await;
+            let more = this.update(cx, |t, cx| {
+                if !cx.has_active_drag() { t.edge = 0.; }
+                if t.edge == 0. { return false; }
+                let (at, max) = (t.list_at.offset(), t.list_at.max_offset().y);
+                t.list_at.set_offset(point(at.x, (at.y + px(t.edge)).clamp(-max, px(0.))));
+                cx.notify();
+                true
+            });
+            if !more.unwrap_or(false) { break; }
+        }).detach();
+    }
+    fn dropped(&mut self, c: &Carried, window: &mut Window, cx: &mut Context<Self>) {
+        self.held = None;
+        cx.notify();
+        let (Some((key, n)), Some(s)) = (self.aim.take(), self.find(&c.id)) else { return };
+        if !self.may_go(&c.id, &key) { return self.say("Only Claude sessions can move to another folder", cx); }
+        let mut ids = self.groups.get(&key).cloned().unwrap_or_default();
+        put_at(&mut ids, &c.id, n);
+        self.placed.insert(key.clone(), ids);
+        self.save_prefs(cx);
+        if key == c.key { return; }
+        if (key == "_pinned") != s.pinned { self.act("toggle-star", vec![json!(c.id)], cx); }
+        if key != "_pinned" { self.move_to(c.id.clone(), key, window, cx); }
+    }
+    /// Another folder for a session: it goes on there, with its whole chat.
+    fn move_to(&mut self, id: String, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.find(&id).filter(|s| s.dir != dir) else { return };
+        if s.runtime != "claude" || s.shell { return self.say("Only Claude sessions can move to another folder", cx); }
+        if !std::path::Path::new(&dir).is_dir() { return self.say("That folder is not there anymore", cx); }
+        if self.busy.contains(&id) {
+            self.confirm(format!("Move to {}?", last_seg(&dir)), "It is still working. What it is doing now will be cut off, then it starts again in the new folder.", "Move", move |t, w, cx| t.move_now(id, dir, w, cx), cx);
+        } else { self.move_now(id, dir, window, cx); }
+    }
+    fn move_now(&mut self, id: String, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        let ran = self.live.contains(&id);
+        let mode = mode_opts(self.open.get(&id).and_then(|o| kit::mode(&o.term.read(cx).screen())));
+        self.stop_then(vec![id.clone()], window, cx, move |t, ok, window, cx| {
+            if !ok { return t.say("It did not stop. Try again", cx); }
+            let job = ask(cx, "move-session", vec![json!(id), json!(dir)]);
+            cx.spawn_in(window, async move |this, cx| {
+                let r = job.await;
+                let _ = this.update_in(cx, |t, window, cx| {
+                    let Some(mut s) = t.find(&id) else { return };
+                    let moved = r["ok"] == true || r["none"] == true;
+                    if moved {
+                        s.dir = dir.clone();
+                        for f in &mut t.folders { f.1.retain(|x| x.id != id); }
+                        if let Some(p) = t.pending.iter_mut().find(|p| p.id == id) { p.dir = dir.clone(); }
+                        else if let Some(f) = t.folders.iter_mut().find(|f| f.0 == dir) { f.1.push(s.clone()); } else { t.folders.push((dir.clone(), vec![s.clone()])); }
+                        t.say(format!("Moved to {}", last_seg(&dir)), cx);
+                    } else { t.say(r["error"].as_str().unwrap_or("Could not move it").to_string(), cx); }
+                    // the views belong to a folder: make them again
+                    if t.open.remove(&id).is_some() {
+                        t.mount(s.clone(), window, cx);
+                        if ran { t.start(s, r["none"] == true, mode, cx); }
+                        else if let Some(o) = t.open.get_mut(&id) { o.closed = Some(String::new()); o.term.update(cx, |t, _| t.closed = true); }
+                        if t.active.as_ref() == Some(&id) { t.focus_input(window, cx); }
+                    }
+                    t.load(cx);
+                    cx.notify();
+                });
+            }).detach();
+        });
+    }
+    fn move_browse(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let job = ask(cx, "browse-folder", vec![]);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(dir) = job.await.as_str().map(String::from) else { return };
+            let _ = this.update_in(cx, |t, window, cx| t.move_to(id, dir, window, cx));
+        }).detach();
     }
     /// Looks through the messages of all sessions, a moment after you stop typing.
     fn find_messages(&mut self, cx: &mut Context<Self>) {
@@ -1466,8 +1773,21 @@ impl Relay {
         let (k1, k2) = (key.to_string(), key.to_string());
         let ids: Vec<String> = items.iter().map(|s| s.id.clone()).collect();
         let every = Rc::new(ids.clone());
+        self.groups.insert(key.into(), ids.clone());
+        // where the dragged session would go
+        let held = self.held.clone().filter(|_| cx.has_active_drag());
+        let aim = held.as_ref().and_then(|h| self.aim.as_ref().filter(|a| a.0 == key && self.may_go(h, key)).map(|a| (a.1, ids.contains(h))));
+        let into = aim.is_some_and(|a| !a.1);
+        // not where it already is
+        let aim = aim.map(|a| a.0).filter(|a| ids.iter().position(|i| Some(i) == held.as_ref()).is_none_or(|p| p != *a && p + 1 != *a));
+        let k3 = key.to_string();
         let me = cx.entity();
-        let head = div().id(SharedString::from(format!("sec-{key}"))).group("sec").flex().items_center().gap(px(8.)).h(px(28.)).px(px(8.)).cursor_pointer().label(px(14.)).text_color(theme::t3()).hover(|s| s.text_color(theme::t2()))
+        let head = div().id(SharedString::from(format!("sec-{key}"))).group("sec").flex().items_center().gap(px(8.)).h(px(28.)).px(px(8.)).cursor_pointer().label(px(14.)).rounded(px(5.)).text_color(if into { theme::t1() } else { theme::t3() }).when(into, |d| d.bg(theme::plate2())).hover(|s| s.text_color(theme::t2()))
+            .when(key != "_needs" && !q, |d| d.on_drag_move::<Carried>(cx.listener(move |t, e: &DragMoveEvent<Carried>, _, cx| if e.bounds.contains(&e.event.position) { t.aim_at(&k3, 0, cx); })))
+            .when_some(dir.clone().filter(|_| !q), |d, dir| {
+                let c = CarriedDir { dir, card: Carried { id: String::new(), key: String::new(), title: name.to_string(), grab: Point::default() } };
+                d.on_drag(c, |c, at, _, cx| { let mut c = c.clone(); c.card.grab = at; cx.new(|_| c) })
+            })
             .child(Self::icon("chev", 11., theme::t3()).with_transformation(Transformation::rotate(percentage(if shut { 0.75 } else { 0. }))))
             .child(div().flex_1().min_w_0().truncate().child(theme::up(name)))
             .children(dir.clone().map(|d| div().id("add").invisible().group_hover("sec", |s| s.visible()).px(px(4.)).child(Self::icon("plusS", 13., theme::t2()))
@@ -1476,7 +1796,9 @@ impl Relay {
             .on_click(cx.listener(move |t, _, _, cx| { if !t.closed_secs.remove(&k1) { t.closed_secs.insert(k1.clone()); } t.save_prefs(cx); cx.notify(); }));
         let head = match dir { Some(d) => head.row_menu(Default::default(), move |m, _, _| folder_menu(m, &d, &ids, &me)).into_any_element(), None => head.into_any_element() };
         let more = hidden > 0 || (!q && self.expanded.contains(key) && n > 5 && !shut);
-        div().pt(px(10.)).child(head).children(vis.iter().map(|s| self.row(s, key, &every, cx)).collect::<Vec<_>>())
+        let mut rows: Vec<AnyElement> = vis.iter().map(|s| self.row(s, key, &every, cx)).collect();
+        if let Some(a) = aim { rows.insert(a.min(rows.len()), drop_line(-1.)); }
+        div().pt(px(10.)).child(head).children(rows)
             .children(more.then(|| div().id(SharedString::from(format!("more-{key}"))).h(px(28.)).pl(px(32.)).flex().items_center().text_size(px(14.)).text_color(theme::t4()).cursor_pointer().hover(|s| s.text_color(theme::t2()))
                 .child(if hidden > 0 { format!("{hidden} more") } else { "Show less".into() })
                 .on_click(cx.listener(move |t, _, _, cx| { if !t.expanded.remove(&k2) { t.expanded.insert(k2.clone()); } t.save_prefs(cx); cx.notify(); })))).into_any_element()
@@ -1487,6 +1809,7 @@ impl Relay {
         for s in &rows { self.order.entry(s.id.clone()).or_insert(s.modified); }
         rows.retain(|s| q.is_empty() || format!("{} {}", s.title, last_seg(&s.dir)).to_lowercase().contains(&q) || self.hits.contains(&s.id));
         rows.sort_by_key(|s| std::cmp::Reverse(self.order[&s.id]));
+        self.groups.clear();
         let mut out = vec![];
         let (needs, rest): (Vec<_>, Vec<_>) = rows.into_iter().partition(|s| self.attention.contains(&s.id));
         let (mut pinned, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|s| s.pinned);
@@ -1497,8 +1820,27 @@ impl Relay {
         let mut dirs: Vec<(String, Vec<Sess>)> = vec![];
         for s in rest { match dirs.iter_mut().find(|d| d.0 == s.dir) { Some(d) => d.1.push(s), None => dirs.push((s.dir.clone(), vec![s])) } }
         for (d, ss) in &mut dirs { if let Some(mine) = self.placed.get(d) { arrange(ss, mine, |s| &s.id); } }
+        if let Some(mine) = self.placed.get("_dirs") { arrange(&mut dirs, mine, |d| &d.0); }
         self.listed = needs_first.into_iter().chain(dirs.iter().flat_map(|d| d.1.iter().map(|s| s.id.clone()))).collect();
-        for (d, ss) in dirs { let n = last_seg(&d); out.push(self.section(&d, &n, Some(d.clone()), ss, cx)); }
+        self.dirs = dirs.iter().map(|d| d.0.clone()).collect();
+        // where a dragged project would go, unless it is there already
+        let held = self.held_dir.clone().filter(|_| cx.has_active_drag());
+        let at = held.as_ref().and_then(|h| self.dirs.iter().position(|d| d == h));
+        let line = self.aim_dir.filter(|n| at.is_some_and(|p| p != *n && p + 1 != *n));
+        let last = dirs.len();
+        for (i, (d, ss)) in dirs.into_iter().enumerate() {
+            let n = last_seg(&d);
+            if line == Some(i) { out.push(drop_line(4.)); }
+            let sec = self.section(&d, &n, Some(d.clone()), ss, cx);
+            out.push(div().id(SharedString::from(format!("dir-{d}"))).when(at == Some(i), |x| x.opacity(0.4))
+                .on_drag_move::<CarriedDir>(cx.listener(move |t, e: &DragMoveEvent<CarriedDir>, _, cx| {
+                    let (p, b) = (e.event.position, e.bounds);
+                    if !b.contains(&p) { return; }
+                    let n = if p.y > b.center().y { i + 1 } else { i };
+                    if t.aim_dir != Some(n) { t.aim_dir = Some(n); cx.notify(); }
+                })).child(sec).into_any_element());
+        }
+        if last > 0 && line == Some(last) { out.push(drop_line(4.)); }
         let none = out.is_empty() && self.loaded;
         div().relative().flex_none().w(self.side_w).h_full().flex().flex_col().border_r_1().border_color(theme::line())
             .child(div().p(px(16.)).pb(px(6.)).flex().gap(px(10.))
@@ -1506,7 +1848,9 @@ impl Relay {
                 .child(Self::square("projects", "folder").on_click(cx.listener(|t, _, window, cx| t.open_page(Tab::Projects, window, cx))))
                 .child(Self::square("gear", "gear").on_click(cx.listener(|t, _, window, cx| t.open_page(Tab::Settings, window, cx))))
                 .child(Self::square("new", "plusS").on_click(cx.listener(|t, _, window, cx| t.new_elsewhere(window, cx)))))
-            .child(div().id("list").flex_1().min_h_0().overflow_y_scroll().px(px(12.)).pb(px(18.)).children(out)
+            .child(div().id("list").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.list_at)
+                .on_drag_move::<Carried>(cx.listener(|t, e: &DragMoveEvent<Carried>, _, cx| t.drag_list(e, cx))).on_drop(cx.listener(|t, c: &Carried, window, cx| t.dropped(c, window, cx)))
+                .on_drag_move::<CarriedDir>(cx.listener(|t, e: &DragMoveEvent<CarriedDir>, _, cx| t.drag_dir(e, cx))).on_drop(cx.listener(|t, c: &CarriedDir, _, cx| t.dropped_dir(c, cx))).px(px(12.)).pb(px(18.)).children(out)
                 .children(none.then(|| div().p(px(12.)).text_color(theme::t3()).child(if q.is_empty() { "No sessions yet. Press + to start one.".to_string() } else { format!("No session matches \"{q}\".") }))))
             .children((self.update["state"] == "ready").then(|| div().id("update-ready").mx(px(16.)).mb(px(12.)).p(px(12.)).rounded(px(6.)).bg(theme::plate2()).cursor_pointer().hover(|s| s.bg(theme::plate3())).child(div().text_color(theme::t1()).child("Update ready")).child(div().text_size(px(14.)).text_color(theme::t3()).child(format!("Click to restart into {}", self.update["version"].as_str().unwrap_or("it"))))
                 .on_click(cx.listener(|t, _, _, cx| t.confirm("Restart and update?", "Running sessions stop. You can continue them afterwards.", "Restart", |_, _, cx| ask(cx, "updater-install", vec![]).detach(), cx)))))
@@ -1747,9 +2091,12 @@ impl Relay {
                 .children(queued.then(|| div().id("now").flex_none().px(px(6.)).h(px(22.)).flex().items_center().gap(px(6.)).rounded(px(4.)).cursor_pointer().hover(|s| s.bg(theme::plate2())).label(px(13.)).text_color(theme::accent())
                     .child(div().px(px(4.)).h(px(16.)).flex().items_center().rounded(px(3.)).border_1().border_color(theme::line2()).text_color(theme::t2()).label(px(11.)).child(theme::up("Ctrl Enter"))).child(theme::up(if self.pushing(&id) { "Sending" } else { "Send now" }))
                     .on_click(cx.listener(|t, _, _, cx| t.send_now(cx)))))
+                .children(queued.then(|| { let sid = sid.clone(); div().id("back").flex_none().px(px(6.)).h(px(22.)).flex().items_center().gap(px(6.)).rounded(px(4.)).cursor_pointer().hover(|s| s.bg(theme::plate2())).label(px(13.)).text_color(theme::t3())
+                    .child(div().px(px(4.)).h(px(16.)).flex().items_center().rounded(px(3.)).border_1().border_color(theme::line2()).text_color(theme::t2()).label(px(11.)).child(theme::up("Up"))).child(theme::up("Take back"))
+                    .on_click(cx.listener(move |t, _, _, _| { t.taken_back = Some(Instant::now()); send("terminal-input", vec![json!(sid), json!("\x1b[A")]); })) }))
                 .child(div().id("halt").flex_none().px(px(6.)).h(px(22.)).flex().items_center().gap(px(6.)).rounded(px(4.)).cursor_pointer().hover(|s| s.bg(theme::plate2())).label(px(13.)).text_color(theme::t3())
                     .child(div().px(px(4.)).h(px(16.)).flex().items_center().rounded(px(3.)).border_1().border_color(theme::line2()).text_color(theme::t2()).label(px(11.)).child(theme::up("Esc"))).child(theme::up("Stop"))
-                    .on_click(move |_, _, _| send("terminal-input", vec![json!(sid), json!("\x1b")])))
+                    .on_click(cx.listener(move |t, _, _, _| { t.taken_back = Some(Instant::now()); send("terminal-input", vec![json!(sid), json!("\x1b")]); })))
         });
         let todos = self.open.get(&id).map(|o| o.chat.read(cx).thread.todos.clone()).unwrap_or_default();
         let done = todos.iter().filter(|t| t.2 == "completed").count();
@@ -1814,7 +2161,7 @@ impl Relay {
         let ended = o.closed.clone();
         let (card, panel, id2) = (o.card.clone(), o.card.read(cx).panel.as_ref().map(|p| p.side), id.to_string());
         // a question of a shape the cards don't know: its text, with the keys to answer it
-        let screen = if o.up && panel.is_none() && !sess.shell { o.term.read(cx).screen() } else { vec![] };
+        let screen = if o.up && panel.is_none() && !sess.shell && !o.card.read(cx).quiet() { o.term.read(cx).screen() } else { vec![] };
         let asking: Vec<String> = if screen_state(&screen) == Screen::Asking { let l: Vec<String> = screen.into_iter().filter(|l| !l.trim().is_empty()).collect(); l[l.len().saturating_sub(16)..].to_vec() } else { vec![] };
         let head = self.header(&sess, cx).into_any_element();
         let stopped = ended.map(|why| {
@@ -1909,6 +2256,11 @@ impl Relay {
                             .on_click(cx.listener(|t, _, window, cx| { if let Some(f) = t.ask.take().and_then(|mut a| a.run.take()) { f(t, window, cx); } cx.notify(); }))))).into_any_element());
         }
         if let Some(r) = &self.reading { let me = cx.entity(); v.push(r.view(move |_, cx| me.update(cx, |t, cx| { t.reading = None; cx.notify(); }))); }
+        if let Some(p) = self.watch.clone() {
+            v.push(div().id("watch").absolute().inset_0().occlude().bg(hsla(0., 0., 0., 0.85)).flex().items_center().justify_center().on_click(cx.listener(|t, _, _, cx| t.unwatch(cx)))
+                .child(div().id("watched").on_click(|_, _, cx| cx.stop_propagation()).child(p))
+                .child(div().id("unwatch").absolute().top(px(20.)).right(px(20.)).size(px(36.)).flex().items_center().justify_center().rounded(px(5.)).cursor_pointer().hover(|s| s.bg(white().opacity(0.12))).child(svg().path("ui/x.svg").size(px(18.)).text_color(white())).on_click(cx.listener(|t, _, _, cx| t.unwatch(cx)))).into_any_element());
+        }
         if let Some(z) = self.zoom.clone() {
             v.push(div().id("zoom").absolute().inset_0().occlude().bg(hsla(0., 0., 0., 0.85)).flex().items_center().justify_center().p(px(40.)).cursor_pointer().child(img(z).max_w_full().max_h_full().object_fit(ObjectFit::Contain))
                 .on_click(cx.listener(|t, _, _, cx| { t.zoom = None; cx.notify(); })).into_any_element());
@@ -1958,10 +2310,12 @@ fn session_menu(m: PopupMenu, s: &Sess, running: bool, me: &Entity<Relay>) -> Po
             if t.busy.contains(&id) { t.confirm("Restart this session?", "It is still working. What it is doing now will be cut off.", "Restart", move |t, w, cx| t.restart(id, w, cx), cx); } else { t.restart(id, w, cx); }
         }));
     }
-    m.separator().item(item("Rename", me, id, |t, id, w, cx| t.start_rename(id, w, cx)))
+    let own = s.runtime == "claude" && !s.shell;
+    m = m.separator().item(item("Rename", me, id, |t, id, w, cx| t.start_rename(id, w, cx)))
         .item(item(if s.pinned { "Unpin" } else { "Pin" }, me, id, |t, id, _, cx| t.act("toggle-star", vec![json!(id)], cx)))
-        .item(item("Archive", me, id, |t, id, _, cx| { t.act("archive-session", vec![json!(id), json!(1)], cx); t.say("Archived", cx); }))
-        .separator().item(item("Open folder location", me, &s.dir, |_, d, _, cx| ask(cx, "open-path", vec![json!(d)]).detach()))
+        .item(item("Archive", me, id, |t, id, _, cx| { t.act("archive-session", vec![json!(id), json!(1)], cx); t.say("Archived", cx); }));
+    if own { m = m.item(item("Move to another folder…", me, id, |t, id, w, cx| t.move_browse(id, w, cx))); }
+    m.separator().item(item("Open folder location", me, &s.dir, |_, d, _, cx| ask(cx, "open-path", vec![json!(d)]).detach()))
         .item(item("Copy session ID", me, id, |t, id, _, cx| { cx.write_to_clipboard(ClipboardItem::new_string(id)); t.say("Session ID copied", cx); }))
         .separator().item(item("Delete session", me, id, |t, id, _, cx| {
             let running = t.live.contains(&id);
@@ -2033,6 +2387,14 @@ mod tests {
     use super::*;
     use core::prelude::v1::test; // gpui has a macro of the same name
     #[test]
+    fn running_sessions_list() {
+        assert_eq!(ids_of(&json!(["a", 1, "b"])), ["a", "b"]);
+        assert!(ids_of(&Value::Null).is_empty());
+        assert_eq!(mode_opts(Some("Auto"))["permissionMode"], "auto");
+        assert!(mode_opts(None).is_empty() && mode_opts(Some("Bypass")).is_empty());
+        assert!(!relay_runs(0) && !relay_runs(4), "only another Relay counts");
+    }
+    #[test]
     fn terminal_text_in_the_box() {
         use super::merged;
         let m = |a: &str, b: &str, c: &str| merged(a, b, c);
@@ -2048,9 +2410,11 @@ mod tests {
     fn sessions_stay_where_you_put_them() {
         let v = |s: &str| s.chars().map(|c| c.to_string()).collect::<Vec<_>>();
         let mut ids = v("abcd");
-        assert!(shift(&mut ids, "a", "c") && ids == v("bcad"));
-        assert!(shift(&mut ids, "d", "b") && ids == v("dbca"));
-        assert!(!shift(&mut ids, "d", "d") && !shift(&mut ids, "x", "d") && ids == v("dbca"));
+        put_at(&mut ids, "a", 3); assert_eq!(ids, v("bcad"));
+        put_at(&mut ids, "d", 0); assert_eq!(ids, v("dbca"));
+        put_at(&mut ids, "d", 0); put_at(&mut ids, "d", 1); assert_eq!(ids, v("dbca"));
+        put_at(&mut ids, "x", 9); assert_eq!(ids, v("dbcax"));
+        put_at(&mut ids, "y", 1); assert_eq!(ids, v("dybcax"));
         // b was used last and n is new: b keeps its place, n goes on top
         let mut now = v("nbacd");
         arrange(&mut now, &ids, |s| s);
@@ -2102,6 +2466,15 @@ mod tests {
         assert_eq!(screen_state(&ready), Screen::Ready);
         assert_eq!(typed_text(&ready), "hello there");
         assert_eq!(screen_state(&v("loading")), Screen::Starting);
+        let ask = "Switch model?\nYour next response will be slower and use more tokens\n❯ 1. Yes, switch to Fable\n  2. No, go back\nEnter to confirm · Esc to cancel";
+        // a project moved past one that is not shown at the moment
+        let s = |t: &str| t.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(keep_hidden(s("c a d"), &s("a b c d")), s("c a b d"));
+        assert_eq!(keep_hidden(s("b a"), &[]), s("b a"));
+        assert_eq!(keep_hidden(s("c b"), &s("a b c")), s("a c b"));
+        assert_eq!(switch_ask(&v(ask)), Some(true));
+        assert_eq!(switch_ask(&v(&ask.replace("❯ 1.", "  1.").replace("  2.", "❯ 2."))), Some(false));
+        assert_eq!(switch_ask(&v("Switch model?\n────────────\n❯ \n────────────\n  ? for shortcuts")), None);
         assert_eq!(screen_state(&v("Do you trust?\n❯ No, exit\n  Yes\nenter to confirm · esc to cancel")), Screen::Asking);
         assert!(is_rule(&format!("{} My session ─", "─".repeat(40))));
         assert!(!is_rule("── a sentence with a dash in front of it"));

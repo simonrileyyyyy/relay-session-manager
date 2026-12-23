@@ -167,7 +167,9 @@ pub fn filter(all: &[Entry], q: &str) -> Vec<Entry> {
 pub fn status(rows: &[String]) -> Option<String> {
     // a short chat leaves the lower part of the screen empty
     let tail: Vec<&String> = rows.iter().rev().skip_while(|l| l.trim().is_empty()).take(16).collect();
-    let i = tail.iter().position(|l| { let l = l.to_lowercase(); l.contains("esc to interrupt") })?;
+    // with text in its box Claude leaves the hint out: then the line with the time says it ("✻ Sprouting… (8s · ↓ 582 tokens)")
+    static TIMED: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"^\s{0,2}[·✻✶✳✢✽*]\s[^…(]{2,60}…\s\((?:\d+h )?(?:\d+m )?\d+s\b").unwrap());
+    let i = tail.iter().position(|l| l.to_lowercase().contains("esc to interrupt")).or_else(|| tail.iter().position(|l| TIMED.is_match(l)))?;
     let line = tail[i].trim().trim_start_matches(|c: char| !c.is_alphanumeric()).to_string();
     // newer versions put the hint in the footer and the status some rows above it
     let spin = |l: &str| l.trim_start().starts_with(['·', '✻', '✶', '✳', '✢', '✽', '*', '●']) && l.contains('…');
@@ -225,6 +227,10 @@ mod tests {
     }
     #[test]
     fn status_and_mode() {
+        let typed = |line: &str| status(&["❯ hi", "", line, "  ⎿  Tip: x", "", "──────", "❯ Say cherry", "──────", "  ⏵⏵ auto mode on (shift+tab to cycle)"].map(String::from));
+        assert_eq!(typed("✻ Sprouting… (8s · ↓ 582 tokens)").as_deref(), Some("Sprouting… (8s · ↓ 582 tokens)"));
+        assert_eq!(typed("* Sprouting… (1m 9s · ↓ 740 tokens)").as_deref(), Some("Sprouting… (1m 9s · ↓ 740 tokens)"));
+        for done in ["✻ Sautéed for 1s · done 2:48 AM", "● Bash(sleep 5…)", "* and so on…"] { assert_eq!(typed(done), None); }
         let v = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
         assert_eq!(status(&v("✻ Baking… (12s · ↑ 2k tokens · esc to interrupt)")).unwrap(), "Baking… (12s · ↑ 2k tokens)");
         assert_eq!(status(&v("✻ Baking… (12s)\n\n────\n❯ \n────\n auto mode on · esc to interrupt")).unwrap(), "Baking… (12s)");
