@@ -261,6 +261,11 @@ impl Thread {
                 let at = chrono::DateTime::parse_from_rfc3339(&s(r, "at")).ok().map(|t| clock(t.with_timezone(&chrono::Local).naive_local(), chrono::Local::now().date_naive()));
                 self.push(Item::Took(match at { Some(at) => format!("{took} | {at}"), None => took }.into()));
             }
+            // in an agent's own conversation: what it was asked to do, and what others told it
+            "told" => {
+                let (from, text) = (s(r, "from"), s(r, "v"));
+                self.push(Item::Agent { id: String::new(), kind: if from.is_empty() { "Instructions".into() } else { format!("From {from}").into() }, desc: text.split_whitespace().take(40).collect::<Vec<_>>().join(" ").into(), prompt: text.into(), open: false });
+            }
             "over" => { let id = s(r, "id"); self.shells.retain(|x| x.id != id); }
             "unqueue" => self.items.retain(|i| !matches!(i, Item::You { sending: true, .. })),
             "compact" => { self.ctx = r.get("post").and_then(|p| p.as_u64()).unwrap_or(0); self.push(Item::Divider("Conversation compacted".into())); }
@@ -281,6 +286,8 @@ impl Thread {
 
 pub struct ChatView {
     pub id: String,
+    /// this is an agent's own conversation, not the session's
+    agent: bool,
     dir: String,
     /// the link under the pointer, and the message it is in
     over: Option<(usize, SharedString)>,
@@ -298,14 +305,14 @@ pub struct ChatView {
     pub working: bool,
     pub sent_at: Option<std::time::Instant>, agents: HashMap<String, Value>, asked: bool, returned: bool,
 }
-pub enum ChatEvent { Grow(Entity<Player>), Read(SharedString), Open(String), Act(PathDo, String), Zoom(Arc<Image>) }
+pub enum ChatEvent { Grow(Entity<Player>), Read(SharedString), Open(String), Act(PathDo, String), Zoom(Arc<Image>), Agent(String) }
 impl EventEmitter<ChatEvent> for ChatView {}
 
 impl ChatView {
     pub fn new(id: String, dir: String, cx: &mut Context<Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
-        let mut v = Self { id, dir, over: None, linked: HashMap::new(), players: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
+        let mut v = Self { agent: id.contains(':'), id, dir, over: None, linked: HashMap::new(), players: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
         v.poll(cx);
         v
     }
@@ -406,6 +413,12 @@ impl ChatView {
         self.list.splice(n..n, 1);
         self.list.scroll_to_end();
         cx.notify();
+    }
+    /// One of the agents this chat started, by the call that did: its file, name and state.
+    pub fn agent(&self, tool: &str) -> Option<(String, String, &'static str)> {
+        let a = self.agents.get(tool)?;
+        let state = if a["stopped"] == true { "Stopped" } else if a["finished"] == true { "Done" } else { "" };
+        Some((s(a, "agentId"), s(a, "description"), state))
     }
     /// The agents that are running now, oldest first. `up` is how long this session has been running.
     pub fn crew(&self, up: std::time::Duration) -> Vec<super::crew::Live> {
@@ -538,11 +551,13 @@ impl ChatView {
                 let now = a.filter(|_| state == StepState::Running).and_then(|a| a.get("last")).filter(|l| l.is_object()).map(|l| format!("{}  {}", tool_label(&s(l, "name")), s(l, "what")));
                 let steps = a.and_then(|a| a["steps"].as_u64()).map(|n| format!("{n} step{}", if n == 1 { "" } else { "s" }));
                 let (word, col) = match state { StepState::Running => ("running", theme::accent()), StepState::Done => ("done", theme::t3()), StepState::Failed => ("failed", theme::danger()) }; let word = if state == StepState::Done && a.is_some_and(|a| a["stopped"] == true) { "stopped" } else { word };
+                let seen = a.is_some().then(|| { let id = id.clone(); div().id("see").flex_none().px(px(7.)).h(px(22.)).flex().items_center().rounded(px(4.)).label(px(13.)).text_color(theme::t2()).hover(|s| s.bg(theme::plate3())).child(theme::up("Open"))
+                    .on_click(cx.listener(move |_, _, _, cx| { cx.stop_propagation(); cx.emit(ChatEvent::Agent(id.clone())) })) });
                 let head = self.sum_row(ix, open, div().flex().flex_1().min_w_0().gap(px(10.)).items_center()
-                    .child(div().label(px(14.)).text_color(theme::t3()).child(theme::up(&kind))).child(div().flex_1().min_w_0().truncate().child(desc)).children(steps.map(|n| div().text_color(theme::t4()).child(n))).child(div().text_color(col).child(word)), cx);
+                    .child(div().label(px(14.)).text_color(theme::t3()).child(theme::up(&kind))).child(div().flex_1().min_w_0().truncate().child(desc)).children(steps.map(|n| div().text_color(theme::t4()).child(n))).children((!id.is_empty()).then(|| div().text_color(col).child(word))).children(seen), cx);
                 div().py(px(4.)).child(head)
                     .children(now.map(|n| div().pl(px(30.)).pt(px(4.)).truncate().child(Self::code(n).text_color(theme::t4()))))
-                    .children(open.then(|| div().pl(px(14.)).pt(px(8.)).child(div().label(px(13.)).text_color(theme::t3()).child(theme::up("Instructions"))).child(Self::output("ask".into(), &prompt))
+                    .children(open.then(|| div().pl(px(14.)).pt(px(8.)).children((!id.is_empty()).then(|| div().label(px(13.)).text_color(theme::t3()).child(theme::up("Instructions")))).child(Self::output("ask".into(), &prompt))
                         .children(st.filter(|s| !s.out.is_empty()).map(|s| div().pt(px(10.)).child(div().label(px(13.)).text_color(theme::t3()).child(theme::up("Answer"))).child(Self::output("ans".into(), &s.out)))))).into_any_element()
             }
             Item::Files { caption, files } => div().py(px(6.)).flex().flex_col().gap(px(8.)).children((!caption.is_empty()).then(|| div().text_color(theme::t2()).child(caption)))
@@ -575,7 +590,7 @@ impl ChatView {
         };
         let more = (ix == 0 && self.head > 0).then(|| div().id("older").mt(px(14.)).h(px(34.)).flex().items_center().justify_center().rounded(px(5.)).bg(theme::plate()).cursor_pointer().hover(|s| s.bg(theme::plate2())).text_color(theme::t3())
             .child(if self.older { "Loading earlier messages…" } else { "Show earlier messages" }).on_click(cx.listener(|v, _, _, cx| { v.load_older(cx); cx.notify(); })));
-        div().w_full().px(px(24.)).children(more).children(first.then(|| Self::who("Claude", false))).child(body).into_any_element()
+        div().w_full().px(px(24.)).children(more).children(first.then(|| Self::who(if self.agent { "Agent" } else { "Claude" }, false))).child(body).into_any_element()
     }
 }
 /// The icon and the name on the card of an attached file; an attached session has its title.
@@ -656,7 +671,7 @@ fn escape_md(t: &str) -> String {
 impl Render for ChatView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let me = cx.entity();
-        let empty = self.loaded && self.thread.items.is_empty();
+        let empty = self.loaded && self.thread.items.is_empty() && !self.agent;
         let away = !empty && !self.list.is_following_tail() && self.list.is_scrolled_to_end() == Some(false);
         div().relative().size_full().text_size(theme::chat_size()).line_height(theme::chat_size() * 1.56).text_color(theme::t2())
             .children(empty.then(|| div().px(px(24.)).pt(px(40.)).child(div().heading(px(44.)).text_color(theme::t1()).child("WHAT’S THE JOB?"))

@@ -87,10 +87,10 @@ pub fn relay_runs(pid: u32) -> bool {
 /// Where deleted things go, by its name on this system.
 pub const BIN: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Sess { id: String, title: String, dir: String, pub runtime: String, modified: i64, pinned: bool, shell: bool, messages: u64 }
+pub struct Sess { id: String, title: String, pub dir: String, pub runtime: String, modified: i64, pinned: bool, shell: bool, messages: u64 }
 
 pub struct Open {
-    sess: Sess,
+    pub sess: Sess,
     term: Entity<TermView>,
     pub chat: Entity<ChatView>,
     card: Entity<Card>,
@@ -194,6 +194,8 @@ pub struct Relay {
     edge: f32,
     /// The running agent your next message goes to, and its session.
     pub to: Option<(String, Live)>,
+    /// The agent whose own conversation is on screen.
+    pub agent_on: Option<super::crew::Seen>,
     /// The session whose list of agents is being worked right now.
     pub crewing: Option<String>,
     /// Every opening throws them differently.
@@ -425,7 +427,7 @@ impl Relay {
         let mut me = Self {
             placed: HashMap::new(), folders: vec![], seen: None, trail: Default::default(), swipe: None, listed: vec![], pending: vec![], open: HashMap::new(), active: None, live: HashSet::new(), busy: HashSet::new(), attention: HashSet::new(), order: HashMap::new(),
             closed_secs: HashSet::new(), expanded: HashSet::new(), modes: HashMap::new(), mode: Mode::Split, meters: vec![], search, hits: HashSet::new(), search_no: 0, update: Value::Null, composer, drafts: HashMap::new(), files: HashMap::new(),
-            over_chat: false, rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
+            over_chat: false, rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, agent_on: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
         };
         me.restore_prefs(cx);
         me.load(cx);
@@ -686,6 +688,7 @@ impl Relay {
             if let Some(o) = self.active.as_ref().and_then(|a| self.open.get(a)) {
                 let working = self.busy.contains(&o.sess.id);
                 o.chat.update(cx, |c, cx| { if c.working != working { c.working = working; cx.notify(); } c.poll(cx); if n % 20 == 0 { c.poll_agents(cx); } });
+                if let Some(s) = self.agent_on.as_ref().filter(|s| s.id == o.sess.id) { s.chat.update(cx, |c, cx| c.poll(cx)); }
             }
         }
         if self.page.is_none() && self.mode() == Mode::Code { if let Some(o) = self.active.as_ref().and_then(|a| self.open.get(a)) { o.files.clone().update(cx, |f, cx| if n % 20 == 0 || f.empty() { f.refresh(window, cx) }); } }
@@ -716,7 +719,7 @@ impl Relay {
             let name = self.find(id).map(|s| agent_label(&s.runtime)).unwrap_or("Claude");
             self.composer.update(cx, |c, cx| { fill(c, draft, window, cx); c.set_placeholder(format!("Message {name}"), window, cx); });
             self.active = Some(id.into());
-            (self.plus, self.kit, self.to) = (false, None, None);
+            (self.plus, self.kit, self.to, self.agent_on) = (false, None, None, None);
             if let Some(o) = self.open.get(id) { o.chat.update(cx, |c, _| c.back()); }
         }
         self.attention.remove(id);
@@ -776,8 +779,8 @@ impl Relay {
         }), cx.subscribe_in(&chat, window, Self::on_chat), cx.subscribe_in(&term, window, |t, _, e: &TermEvent, window, cx| match e { TermEvent::Pasted => t.saw_picture(cx), TermEvent::Act(d, p) => t.path_do(*d, p.clone(), window, cx), TermEvent::Link(l) => if let Some(n) = picture_no(l) { t.show_picture(n, cx) } else if l.starts_with("http") { ask(cx, "open-external", vec![json!(l)]).detach() } else { t.open_path(l.clone(), window, cx) } })];
         self.open.insert(sess.id.clone(), Open { sess, term, chat, card, files, started: Instant::now(), up: false, early: Early::Not, text_at: None, closed: None, pics: (0, vec![]), draft: (String::new(), Instant::now()), taken: String::new(), had: Default::default(), typing: Rc::default(), _subs: subs });
     }
-    fn on_chat(&mut self, _: &Entity<ChatView>, e: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match e { ChatEvent::Grow(p) => self.watch(p.clone(), cx), ChatEvent::Open(p) => self.open_path(p.clone(), window, cx), ChatEvent::Act(d, p) => self.path_do(*d, p.clone(), window, cx), ChatEvent::Read(t) => { self.reading = Some(super::pasted::Open::new(t.clone())); cx.notify(); } ChatEvent::Zoom(i) => { self.zoom = Some(i.clone().into()); cx.notify(); } }
+    pub fn on_chat(&mut self, _: &Entity<ChatView>, e: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match e { ChatEvent::Grow(p) => self.watch(p.clone(), cx), ChatEvent::Open(p) => self.open_path(p.clone(), window, cx), ChatEvent::Act(d, p) => self.path_do(*d, p.clone(), window, cx), ChatEvent::Read(t) => { self.reading = Some(super::pasted::Open::new(t.clone())); cx.notify(); } ChatEvent::Zoom(i) => { self.zoom = Some(i.clone().into()); cx.notify(); } ChatEvent::Agent(tool) => self.see(tool, window, cx) }
     }
     /// The whole path of one seen in the open session, and its line.
     fn full(&self, p: &str) -> (String, Option<u32>) {
@@ -1159,8 +1162,12 @@ impl Relay {
         if let Some((_, a)) = self.to.clone().filter(|t| t.0 == id) {
             if !files.is_empty() { return self.say("Agents can only get text. Remove the files first.", cx); }
             self.composer.update(cx, |c, cx| c.set_value("", window, cx));
+            if self.crewing.is_none() { if let Some(s) = self.agent_on.as_ref().filter(|s| s.tool == a.tool) { s.chat.update(cx, |c, cx| c.sent(body.clone(), vec![], vec![], cx)); } }
             return self.crew_do(id, Some(a), CrewDo::Say(body), window, cx);
         }
+        // the agent on screen is done, so this is for Claude: show it where it goes
+        if self.agent_on.is_some() { self.see_main(window, cx); }
+        let Some(o) = self.open.get(&id) else { return };
         self.files.remove(&id);
         self.composer.update(cx, |c, cx| c.set_value("", window, cx));
         let pastes = files.iter().filter_map(|f| super::pasted::text_of(f)).map(|t| t.to_string().into()).collect();
@@ -1521,6 +1528,7 @@ impl Relay {
             cx.stop_propagation();
             return;
         }
+        if in_box && !k.modifiers.modified() && self.composer.read(cx).value().is_empty() && self.crew_key(&k.key, window, cx) { return cx.stop_propagation(); }
         if in_box { self.composer_key(k, window, cx); }
     }
     /// Hands Claude the messages that wait for their turn right now, with Claude Code's own keys for it (Ctrl+X Ctrl+S).
@@ -2118,7 +2126,8 @@ impl Relay {
         let ready = !self.composer.read(cx).value().trim().is_empty() || !files.is_empty();
         let chat = self.open.get(&id).map(|o| { let c = o.chat.read(cx); (c.thread.model.clone(), c.thread.effort.clone()) });
         let rows = self.rows(&id, cx);
-        let status = kit::status(&rows);
+        // its Stop is for Claude, not for the agent on screen
+        let status = kit::status(&rows).filter(|_| self.agent_on.is_none());
         self.picked.retain(|_, v| v.1.elapsed() < Duration::from_secs(30));
         let just = |w: &'static str| self.picked.get(&(id.clone(), w)).map(|v| v.0.clone());
         let raw = chat.as_ref().and_then(|c| c.0.clone()).unwrap_or_default();
@@ -2230,7 +2239,7 @@ impl Relay {
                     .child(div().px(px(4.)).h(px(16.)).flex().items_center().rounded(px(3.)).border_1().border_color(theme::line2()).text_color(theme::t2()).label(px(11.)).child(theme::up("Esc"))).child(theme::up("Stop"))
                     .on_click(cx.listener(move |t, _, _, _| { t.taken_back = Some(Instant::now()); send("terminal-input", vec![json!(sid), json!("\x1b")]); })))
         });
-        let todos = self.open.get(&id).map(|o| o.chat.read(cx).thread.todos.clone()).unwrap_or_default();
+        let todos = self.open.get(&id).map(|o| o.chat.read(cx).thread.todos.clone()).filter(|_| self.agent_on.is_none()).unwrap_or_default();
         let done = todos.iter().filter(|t| t.2 == "completed").count();
         let list = (done < todos.len()).then(|| div().id("todos").mb(px(8.)).max_h(px(170.)).overflow_y_scroll().px(px(14.)).py(px(10.)).rounded(px(6.)).bg(theme::plate()).flex().flex_col().gap(px(4.)).text_size(px(15.))
             .child(div().label(px(14.)).text_color(theme::t3()).child(theme::up(&format!("{done} of {} done", todos.len()))))
@@ -2263,7 +2272,7 @@ impl Relay {
             })) }))
             .children(self.to.as_ref().filter(|t| t.0 == id).map(|(_, a)| div().flex().pb(px(6.)).child(div().id("to").h(px(24.)).max_w_full().px(px(8.)).flex().items_center().gap(px(7.)).rounded(px(4.)).bg(theme::plate2()).cursor_pointer().hover(|s| s.bg(theme::plate3()))
                 .child(div().flex_none().label(px(13.)).text_color(theme::accent()).child(theme::up("To agent"))).child(div().min_w_0().truncate().text_size(px(14.)).text_color(theme::t1()).child(a.desc.clone())).child(Self::icon("x", 10., theme::t3()))
-                .on_click(cx.listener(|t, _, window, cx| t.talk_to(None, window, cx))))))
+                .on_click(cx.listener(|t, _, window, cx| t.see_main(window, cx))))))
             .child(div().child(Textarea::new(&self.composer).appearance(false).bordered(false)))
             .child(div().h(px(6.)))
             .child(div().relative().children(layer).children(space).child(div().flex().items_end().gap(px(8.))
@@ -2294,8 +2303,8 @@ impl Relay {
         let Some(o) = self.open.get(id) else { return div().into_any_element() };
         let sess = o.sess.clone();
         let mode = if sess.shell { Mode::Terminal } else { self.mode() };
-        let (term, chat, files) = (o.term.clone(), o.chat.clone(), o.files.clone());
-        let has_text = !chat.read(cx).thread.items.is_empty();
+        let (term, chat, files) = (o.term.clone(), self.chat_of(id).unwrap_or_else(|| o.chat.clone()), o.files.clone());
+        let has_text = !o.chat.read(cx).thread.items.is_empty();
         let cover_term = !o.up && o.closed.is_none();
         let cover = cover_term.then(|| Self::loading(o).into_any_element());
         let ended = o.closed.clone();
@@ -2319,7 +2328,7 @@ impl Relay {
                 (None, None) if !asking.is_empty() => Self::asking(&id2, &asking).into_any_element(),
                 (None, None) => t.composer(cx).into_any_element(),
             };
-            div().size_full().flex().flex_col().child(div().relative().flex_1().min_h_0().child(chat.clone()).children(cover)).child(foot).children(t.crew_list(&id2, small, cx))
+            div().size_full().flex().flex_col().children(t.seen_bar(&id2, cx)).child(div().relative().flex_1().min_h_0().child(chat.clone()).children(cover)).child(foot).children(t.crew_list(&id2, small, cx))
         };
         let (side, talks) = mode.panes();
         // while it changes: how far the page, the left part and the chat are still away, and what is on its way out
@@ -2372,7 +2381,7 @@ impl Relay {
         let d = div().id("leaving").absolute().top_0().w_full().h_full().bg(theme::void()).flex().overflow_hidden();
         let Some(o) = self.open.get(id) else { return d };
         let side = mode.panes().0;
-        let chat = || div().size_full().flex().flex_col().child(div().flex_1().min_h_0().child(o.chat.clone()))
+        let chat = || div().size_full().flex().flex_col().child(div().flex_1().min_h_0().children(self.chat_of(id)))
             .child(div().flex_none().px(px(24.)).pb(px(18.)).pt(px(8.)).child(div().h(px(96.)).rounded(px(6.)).bg(theme::plate()).border_1().border_color(theme::line2())));
         let empty = o.chat.read(cx).thread.items.is_empty() && !o.up;
         d.children(side.map(|m| div().h_full().min_w_0().flex_1().map(|d| if m == Mode::Code { d.child(o.files.clone()) } else { d.child(o.term.clone()) })))

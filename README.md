@@ -78,10 +78,10 @@ Download the installer for your system from the Releases page:
 
 | Your computer | File |
 |---|---|
-| Windows | `Relay-Windows-Setup-0.4.1.exe` |
-| Mac with Apple chip (M1–M4) | `Relay-Mac-arm64-0.4.1.dmg` |
-| Mac with Intel chip | `Relay-Mac-x64-0.4.1.dmg` |
-| Linux | `Relay-Linux-0.4.1.AppImage` |
+| Windows | `Relay-Windows-Setup-0.4.2.exe` |
+| Mac with Apple chip (M1–M4) | `Relay-Mac-arm64-0.4.2.dmg` |
+| Mac with Intel chip | `Relay-Mac-x64-0.4.2.dmg` |
+| Linux | `Relay-Linux-0.4.2.AppImage` |
 
 Relay updates itself after that.
 
@@ -98,7 +98,7 @@ cd native
 cargo run                             # start it
 cargo test -- --test-threads=1
 cargo build --release
-makensis -DVERSION=0.4.1 installer/relay-native.nsi   # the Windows installer (NSIS 3)
+makensis -DVERSION=0.4.2 installer/relay-native.nsi   # the Windows installer (NSIS 3)
 ```
 
 The Build workflow in the Actions tab makes the Mac and Linux files, starts the app on both and clicks through it. `installer/mac.sh` and `installer/linux.sh` do the packing.

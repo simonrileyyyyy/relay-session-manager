@@ -386,6 +386,66 @@ fn other_transcript(row: &Value, offset: &Value) -> Value {
     json!({ "offset": c.records.len(), "records": c.records[from..].to_vec(), "fresh": from == 0, "runtime": row.get("runtime").cloned().unwrap_or(Value::Null) })
 }
 
+/// An agent's own conversation; `id` is "<session>:<agent>". One line of messages without rewinds, all of them
+/// marked as a side chain. `end`: the older part before it, instead of what was added since `offset`.
+fn agent_transcript(id: &str, offset: &Value, end: Option<&Value>) -> Option<Value> {
+    let (session, agent) = id.split_once(':')?;
+    static NAME: Lazy<Regex> = Lazy::new(|| Regex::new("^[0-9a-zA-Z_-]{1,80}$").unwrap());
+    let gone = || Some(json!({ "missing": true, "offset": 0, "records": [] }));
+    if !ID_RE.is_match(session) || !NAME.is_match(agent) { return gone(); }
+    let Some(file) = find_claude_file(session).map(|f| f.with_extension("").join("subagents").join(format!("agent-{agent}.jsonl"))) else { return gone() };
+    let Ok(size) = std::fs::metadata(&file).map(|m| m.len()) else { return gone() };
+    Some(agent_window(&file, size, offset, end).unwrap_or_else(|e| json!({ "error": e.to_string() })))
+}
+const AGENT_WINDOW: u64 = 4 * 1024 * 1024;
+fn agent_window(file: &Path, size: u64, offset: &Value, end: Option<&Value>) -> std::io::Result<Value> {
+    let at = |v: &Value| v.as_f64().filter(|n| *n > 0.0).map_or(0, |n| n as u64);
+    let (from, stop) = match end { Some(e) => (0, at(e).min(size)), None => (at(offset), size) };
+    if end.is_none() && from > size { return Ok(json!({ "reset": true })); }
+    if from >= stop { return Ok(json!({ "offset": stop, "start": 0, "records": [] })); }
+    // the newest part first; what was added later is read whole
+    let mut span = if from > 0 { (stop - from).min(16 * 1024 * 1024) } else { AGENT_WINDOW.min(stop) };
+    loop {
+        let start = if from > 0 { from } else { stop - span };
+        let b = read_window(file, start, span as usize)?;
+        let first = if from > 0 || start == 0 { 0 } else { first_nl(&b).map_or(b.len(), |i| i + 1) };
+        match last_nl(&b).filter(|l| *l >= first) {
+            Some(l) => {
+                let begin = start + first as u64;
+                let mut lines = parse_lines(&b[first..l]);
+                for o in &mut lines { if let Some(m) = o.as_object_mut() { m.remove("isSidechain"); } }
+                // what it was started with is the first message of all
+                let task = lines.iter().position(is_prompt).filter(|_| begin == 0);
+                let records: Vec<Value> = lines.into_iter().enumerate().filter_map(|(i, o)| agent_line(o, task == Some(i))).collect();
+                return Ok(json!({ "offset": start + l as u64 + 1, "records": records, "start": begin, "truncated": from == 0 && begin > 0 }));
+            }
+            // one line larger than the window
+            None if from == 0 && start > 0 && span < TAIL_MAX => span = (span * 2).min(stop),
+            None => return Ok(json!({ "offset": from, "start": 0, "records": [] })),
+        }
+    }
+}
+fn agent_line(o: Value, task: bool) -> Option<Value> {
+    // what Claude or another agent told it while it was working
+    let (kind, from, said) = {
+        let a = o.get("attachment").filter(|a| a.get("type").and_then(|x| x.as_str()) == Some("queued_command"));
+        let or = a.unwrap_or(&o).get("origin");
+        let s = |k: &str| or.and_then(|x| x.get(k)).and_then(|x| x.as_str()).map(String::from);
+        let text = a.and_then(|a| a.get("prompt")).or_else(|| o.pointer("/message/content")).and_then(|x| match x {
+            Value::Array(l) => Some(l.iter().filter_map(|b| b.get("text")?.as_str()).collect::<Vec<_>>().join("\n")),
+            x => x.as_str().map(String::from),
+        });
+        (s("kind"), s("name"), s("body").or(text))
+    };
+    if matches!(kind.as_deref(), Some("coordinator" | "peer")) {
+        return Some(json!({ "k": "told", "from": if kind.as_deref() == Some("peer") { from.unwrap_or("Agent".into()) } else { "Claude".into() }, "v": said? }));
+    }
+    if task {
+        if let Some(v) = said { return Some(json!({ "k": "told", "from": "", "v": v })); }
+    }
+    slim(&o)
+}
+
 fn find_claude_file(id: &str) -> Option<PathBuf> {
     if let Some(f) = TX_FILES.lock().get(id) {
         if f.exists() {
@@ -411,6 +471,7 @@ const WANT_PROMPTS: usize = 4;
 /// cl-transcript: the chat's records from byte `offset` on (or the tail when 0).
 pub fn cl_transcript(session_id: &Value, offset: &Value) -> Value {
     let id = io::js_string_or_empty(Some(session_id));
+    if let Some(r) = agent_transcript(&id, offset, None) { return r; }
     if !ID_RE.is_match(&id) {
         return json!({ "missing": true });
     }
@@ -576,6 +637,7 @@ fn transcript_inner(id: &str, offset: &Value) -> Result<Value, String> {
 /// cl-transcript-before: older history, the window before `end`, following the live branch back.
 pub fn cl_transcript_before(session_id: &Value, end: &Value) -> Value {
     let id = io::js_string_or_empty(Some(session_id));
+    if let Some(r) = agent_transcript(&id, &Value::Null, Some(end)) { return r; }
     let file = TX_FILES.lock().get(&id).cloned();
     let Some(file) = file.filter(|f| ID_RE.is_match(&id) && f.exists()) else { return json!({ "error": "not found" }) };
     let r = (|| -> Result<Value, String> {
@@ -1191,6 +1253,38 @@ mod window_tests {
         (p, out)
     }
 
+    #[test]
+    fn an_agents_own_conversation() {
+        let f = std::env::temp_dir().join(format!("rl-agent-{}.jsonl", std::process::id()));
+        let line = |s: &str| format!("{s}\n");
+        let head = line(r#"{"type":"user","isSidechain":true,"parentUuid":null,"uuid":"a","message":{"role":"user","content":[{"type":"text","text":"Look around"}]}}"#)
+            + &line(r#"{"type":"assistant","isSidechain":true,"parentUuid":"a","uuid":"b","message":{"role":"assistant","content":[{"type":"text","text":"Looking"}]}}"#);
+        let more = line(r#"{"type":"user","isSidechain":true,"isMeta":true,"origin":{"kind":"coordinator"},"uuid":"c","parentUuid":"b","message":{"role":"user","content":"Faster"}}"#)
+            + &line(r#"{"type":"attachment","isSidechain":true,"uuid":"d","parentUuid":"c","attachment":{"type":"queued_command","prompt":"hello","origin":{"kind":"human"}}}"#)
+            + &line(r#"{"type":"user","isSidechain":true,"uuid":"e","message":{"role":"user","content":"and this"}}"#);
+        std::fs::write(&f, format!("{head}{{\"type\":\"assis")).unwrap();
+        let size = |f: &Path| std::fs::metadata(f).unwrap().len();
+        let r = agent_window(&f, size(&f), &json!(0), None).unwrap();
+        assert_eq!((r["records"][0]["k"].as_str(), r["records"][0]["v"].as_str(), r["records"][1]["parts"][0]["v"].as_str()), (Some("told"), Some("Look around"), Some("Looking")));
+        // the half line waits
+        assert_eq!(r["offset"], head.len());
+        std::fs::write(&f, format!("{head}{more}")).unwrap();
+        let r = agent_window(&f, size(&f), &r["offset"], None).unwrap();
+        assert_eq!((r["records"][0]["from"].as_str(), r["records"][1]["parts"][0]["v"].as_str(), r["offset"].as_u64()), (Some("Claude"), Some("hello"), Some((head.len() + more.len()) as u64)));
+        assert_eq!(r["records"][2]["parts"][0]["v"], "and this");
+        // a long one: the end first, then the rest, without a gap or a double
+        let one = |i: usize| line(&json!({ "type": "assistant", "uuid": format!("x{i}"), "message": { "content": [{ "type": "text", "text": format!("{i} {}", "z".repeat(900)) }] } }).to_string());
+        std::fs::write(&f, (0..6000).map(one).collect::<String>()).unwrap();
+        let mut r = agent_window(&f, size(&f), &json!(0), None).unwrap();
+        assert_eq!(r["truncated"], true);
+        let mut all = r["records"].as_array().unwrap().clone();
+        while r["start"].as_u64() != Some(0) { r = agent_window(&f, size(&f), &Value::Null, Some(&r["start"])).unwrap(); let mut v = r["records"].as_array().unwrap().clone(); v.extend(all); all = v; }
+        assert_eq!(all.len(), 6000);
+        assert!(all.iter().enumerate().all(|(i, x)| x["parts"][0]["v"].as_str().unwrap().starts_with(&format!("{i} "))));
+        assert_eq!(agent_window(&f, size(&f), &json!(size(&f) + 5), None).unwrap()["reset"], true);
+        let _ = std::fs::remove_file(&f);
+        assert_eq!(agent_transcript("00000000-0000:../x", &Value::Null, None).unwrap()["missing"], true);
+    }
     #[test]
     fn local_commands_reach_the_chat() {
         let line = |c: &str| slim(&json!({ "type": "system", "subtype": "local_command", "content": c, "uuid": "u" }));

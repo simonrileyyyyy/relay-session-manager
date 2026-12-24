@@ -4,13 +4,16 @@ use super::app::{typed_text, Relay};
 use super::backend::send;
 use super::theme::{self, *};
 use gpui::prelude::*;
-use gpui::{div, px, svg, pulsating_between, Animation, AnimationExt as _, AnyElement, AsyncApp, Context, SharedString, WeakEntity, Window};
+use super::chat::ChatView;
+use gpui::{div, px, svg, pulsating_between, Animation, AnimationExt as _, AnyElement, AsyncApp, Context, Entity, SharedString, Subscription, WeakEntity, Window};
 use serde_json::json;
 use std::time::Duration;
 
 /// A running agent, from the files Claude keeps for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Live { pub tool: String, pub kind: String, pub desc: String, pub now: String, pub since: String, pub secs: u64, pub tokens: u64 }
+/// The agent whose own conversation is shown in place of the chat of `id`.
+pub struct Seen { pub id: String, pub tool: String, name: String, pub chat: Entity<ChatView>, _sub: Subscription }
 pub enum Do { Say(String), Stop }
 
 /// One line of Claude's list. The first is always "main", the chat itself.
@@ -124,6 +127,7 @@ impl Relay {
                 match (r, told) {
                     (Err(e), told) => {
                         if let Some(text) = told.filter(|_| t.active.as_ref() == Some(&id) && t.composer.read(cx).value().is_empty()) { t.composer.update(cx, |c, cx| c.set_value(text, window, cx)); }
+                        if let Some(s) = t.agent_on.as_ref().filter(|s| agent.as_ref().is_some_and(|a| a.tool == s.tool)) { s.chat.update(cx, |c, cx| c.unsent(cx)); }
                         t.say(e, cx);
                     }
                     (Ok(_), Some(text)) => if let (Some(o), Some(a)) = (t.open.get(&id), &agent) { o.chat.update(cx, |c, cx| c.told(&a.desc, &text, cx)); }
@@ -134,13 +138,66 @@ impl Relay {
             });
         }).detach();
     }
+    /// The conversation on screen for a session: its own, or that of the agent you picked.
+    pub fn chat_of(&self, id: &str) -> Option<Entity<ChatView>> {
+        self.agent_on.as_ref().filter(|s| s.id == id).map(|s| s.chat.clone()).or_else(|| self.open.get(id).map(|o| o.chat.clone()))
+    }
+    /// Shows an agent's own conversation; while it runs, what you write goes to it.
+    pub fn see(&mut self, tool: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, dir, chat)) = self.active.clone().and_then(|a| self.open.get(&a).map(|o| (a, o.sess.dir.clone(), o.chat.clone()))) else { return };
+        let Some((file, name, _)) = chat.read(cx).agent(tool) else { return };
+        if self.agent_on.as_ref().is_none_or(|s| s.id != id || s.tool != tool) {
+            super::player::hush(cx);
+            let chat = cx.new(|cx| ChatView::new(format!("{id}:{file}"), dir, cx));
+            let _sub = cx.subscribe_in(&chat, window, Self::on_chat);
+            self.agent_on = Some(Seen { id: id.clone(), tool: tool.into(), name, chat, _sub });
+        }
+        let live = self.crew(&id, cx).into_iter().find(|l| l.tool == tool);
+        self.talk_to(live, window, cx);
+        self.composer.update(cx, |c, cx| c.focus(window, cx));
+    }
+    /// Back to the chat itself.
+    pub fn see_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.agent_on.take().is_some() { super::player::hush(cx); if let Some(o) = self.active.as_ref().and_then(|a| self.open.get(a)) { o.chat.update(cx, |c, _| c.back()); } }
+        self.talk_to(None, window, cx);
+        self.composer.update(cx, |c, cx| c.focus(window, cx));
+    }
+    /// Up and Down in an empty box walk through the list, Esc goes back. True: the key was for this.
+    pub fn crew_key(&mut self, k: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.active.clone() else { return false };
+        let seen = self.agent_on.as_ref().filter(|s| s.id == id).map(|s| s.tool.clone());
+        let all = self.crew(&id, cx);
+        let at = seen.as_ref().and_then(|t| all.iter().position(|l| l.tool == *t));
+        let to = match (k, &seen) {
+            ("escape", Some(_)) | ("up", Some(_)) if k == "escape" || at.is_none_or(|i| i == 0) => None,
+            ("up", Some(_)) => at.map(|i| i - 1),
+            ("down", _) if !all.is_empty() => Some(at.map_or(0, |i| (i + 1).min(all.len() - 1))),
+            ("down", Some(_)) => return true,
+            _ => return false,
+        };
+        match to { Some(i) => { let t = all[i].tool.clone(); self.see(&t, window, cx) } None => self.see_main(window, cx) }
+        true
+    }
+    /// Above an agent's conversation: whose it is, and the way back.
+    pub fn seen_bar(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let s = self.agent_on.as_ref().filter(|s| s.id == id)?;
+        let live = self.crew(id, cx).into_iter().find(|l| l.tool == s.tool);
+        let state = match &live {
+            Some(l) => format!("{}{}", time(l.secs), if l.tokens > 0 { format!(" | {} tokens", short(l.tokens)) } else { String::new() }),
+            None => self.open.get(id).and_then(|o| o.chat.read(cx).agent(&s.tool)).map(|a| a.2).filter(|w| !w.is_empty()).unwrap_or("Not running").into(),
+        };
+        Some(div().flex_none().h(px(40.)).px(px(24.)).flex().items_center().gap(px(10.)).border_b_1().border_color(theme::line())
+            .child(div().id("to-main").flex_none().h(px(26.)).ml(px(-8.)).px(px(8.)).flex().items_center().gap(px(6.)).rounded(px(5.)).cursor_pointer().hover(|s| s.bg(theme::plate2())).label(px(14.)).text_color(theme::t2())
+                .child(svg().path("ui/back.svg").size(px(11.)).text_color(theme::t3())).child(theme::up("Main chat")).on_click(cx.listener(|t, _, window, cx| t.see_main(window, cx))))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(15.)).text_color(theme::t1()).child(s.name.clone()))
+            .child(div().flex_none().text_size(px(13.)).text_color(if live.is_some() { theme::accent() } else { theme::t3() }).child(state)).into_any_element())
+    }
     /// Who the next message goes to: `None` is Claude.
     pub fn talk_to(&mut self, a: Option<Live>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.active.clone() else { return };
         let name = match &a { Some(a) => a.desc.clone(), None => self.find(&id).map(|s| super::app::agent_label(&s.runtime)).unwrap_or("Claude").to_string() };
-        let clicked = a.is_some();
         self.to = a.map(|a| (id, a));
-        self.composer.update(cx, |c, cx| { c.set_placeholder(format!("Message {name}"), window, cx); if clicked { c.focus(window, cx); } });
+        self.composer.update(cx, |c, cx| c.set_placeholder(format!("Message {name}"), window, cx));
         cx.notify();
     }
     /// Below the message box, so it never scrolls away: a running agent costs credits.
@@ -149,7 +206,7 @@ impl Relay {
         let shells = self.open.get(id).filter(|o| o.closed.is_none()).map(|o| o.chat.read(cx).shells(o.started.elapsed())).unwrap_or_default();
         if all.is_empty() && shells.is_empty() { return None; }
         let busy = self.crewing.as_deref() == Some(id);
-        let to = self.to.as_ref().filter(|t| t.0 == id).map(|t| t.1.tool.clone());
+        let to = self.agent_on.as_ref().filter(|s| s.id == id).map(|s| s.tool.clone());
         let n = all.len();
         let sum = all.iter().map(|a| a.tokens).sum::<u64>();
         let stop = |k: SharedString, word: &str| div().id(k).flex_none().px(px(7.)).h(px(22.)).flex().items_center().rounded(px(4.)).label(px(13.)).text_color(theme::t3()).map(|d| if busy { d.opacity(0.5) } else { d.cursor_pointer().hover(|s| s.bg(theme::plate3()).text_color(theme::danger())) }).child(theme::up(word));
@@ -160,8 +217,11 @@ impl Relay {
                 .child(div().flex_1().text_size(px(13.)).text_color(theme::t4()).child(format!("{} tokens", short(sum))))
                 .child(stop("stop-all".into(), "Stop all").on_click(cx.listener(move |t, _, window, cx| t.crew_do(id.clone(), None, Do::Stop, window, cx))))
         });
+        let main = (n > 0).then(|| div().id("crew-main").flex_none().h(px(32.)).px(px(10.)).flex().items_center().gap(px(9.)).rounded(px(5.)).cursor_pointer().when(to.is_none(), |d| d.bg(theme::plate2())).hover(|s| s.bg(theme::plate2()))
+            .child(svg().path("ui/diao.svg").size(px(9.)).flex_none().text_color(theme::t3())).child(div().text_size(px(15.)).text_color(theme::t1()).child("Main chat"))
+            .on_click(cx.listener(|t, _, window, cx| t.see_main(window, cx))).into_any_element());
         let list = all.into_iter().enumerate().map(|(i, a)| {
-            let (on, a1, a2, id) = (to.as_deref() == Some(&a.tool), a.clone(), a.clone(), id.clone());
+            let (on, a1, tool, id) = (to.as_deref() == Some(&a.tool), a.clone(), a.tool.clone(), id.clone());
             div().id(("crew", i)).flex_none().h(px(32.)).pl(px(10.)).pr(px(4.)).flex().items_center().gap(px(9.)).rounded(px(5.)).cursor_pointer().when(on, |d| d.bg(theme::plate2())).hover(|s| s.bg(theme::plate2()))
                 .child(svg().path("ui/dia.svg").size(px(9.)).flex_none().text_color(theme::accent()).with_animation(("crew-beat", i), Animation::new(Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.35, 1.)), |v, t| v.opacity(t)))
                 .children((!small).then(|| div().flex_none().label(px(13.)).text_color(theme::t3()).child(theme::up(&a.kind))))
@@ -169,7 +229,7 @@ impl Relay {
                 .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(theme::t4()).children((!small).then(|| a.now.clone())))
                 .child(div().flex_none().text_size(px(13.)).text_color(theme::t3()).child(if a.tokens > 0 { format!("{} | {}{}", time(a.secs), short(a.tokens), if small { "" } else { " tokens" }) } else { time(a.secs) }))
                 .child(stop(format!("stop {}", a.tool).into(), "Stop").on_click(cx.listener(move |t, _, window, cx| { cx.stop_propagation(); t.crew_do(id.clone(), Some(a1.clone()), Do::Stop, window, cx) })))
-                .on_click(cx.listener(move |t, _, window, cx| t.talk_to((!on).then(|| a2.clone()), window, cx)))
+                .on_click(cx.listener(move |t, _, window, cx| t.see(&tool, window, cx)))
         });
         // what Claude Code calls "1 shell still running"; a click shows what it printed so far
         let list = list.collect::<Vec<_>>().into_iter().chain(shells.into_iter().enumerate().map(|(i, x)| {
@@ -181,7 +241,7 @@ impl Relay {
                 .child(div().flex_none().text_size(px(13.)).text_color(theme::t3()).child("Still running"))
                 .when(!file.is_empty(), |d| d.cursor_pointer().hover(|s| s.bg(theme::plate2())).on_click(cx.listener(move |t, _, window, cx| t.open_path(file.clone(), window, cx))))
         }));
-        Some(div().flex_none().px(px(24.)).pb(px(12.)).mt(px(-8.)).flex().flex_col().children(head).child(div().id("crew").max_h(px(132.)).overflow_y_scroll().flex().flex_col().gap(px(1.)).children(list)).into_any_element())
+        Some(div().flex_none().px(px(24.)).pb(px(12.)).mt(px(-8.)).flex().flex_col().children(head).child(div().id("crew").max_h(px(198.)).overflow_y_scroll().flex().flex_col().gap(px(1.)).children(main).children(list)).into_any_element())
     }
 }
 
