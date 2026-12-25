@@ -4,6 +4,7 @@ mod app;
 pub use app::{relay_runs, title_of};
 mod assets;
 mod bricks;
+mod tiles;
 mod card;
 mod chat;
 mod crew;

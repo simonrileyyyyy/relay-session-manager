@@ -1,6 +1,6 @@
 [package]
 name = "relay-native"
-version = "0.4.2"
+version = "0.4.5"
 edition = "2024"
 
 [features]

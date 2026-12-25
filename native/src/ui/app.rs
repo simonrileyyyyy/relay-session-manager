@@ -1,6 +1,7 @@
 // The window: session list, header, the open session (terminal and chat), limits, menus.
 use super::backend::{ask, send};
 use super::bricks;
+use super::tiles::{self, Fold};
 use super::card::{Card, Moved};
 use super::chat::{ChatEvent, ChatView};
 use super::crew::{Do as CrewDo, Hand, Live};
@@ -202,10 +203,10 @@ pub struct Relay {
     plus_seed: u32,
     /// the "+" list a click outside just closed: the same click on its button must not open it again
     kit_shut: Option<(&'static str, Instant)>,
-    /// which of the model/effort/mode/context lists is open
-    /// the open menu of a button under the message box, and the one just closed (it fades out)
+    /// the open choices of a button under the message box, and the ones before them (on their way out)
     drop: Option<Drop>,
     gone: Option<(Drop, Instant)>,
+    fold: Fold,
     drops: u32,
     /// what was just picked there, until the session reports it
     picked: HashMap<(String, &'static str), (String, Instant)>,
@@ -232,11 +233,11 @@ struct Kit { all: Vec<kit::Entry>, shown: Vec<kit::Entry>, sel: usize, slash: bo
 struct Fresh { dir: Option<String>, agent: String }
 /// The menu of Model, Effort, Mode or Context.
 #[derive(Clone, Copy, PartialEq)]
-struct Drop { what: &'static str, n: u32, /// where the highlight is, and where it came from
-    sel: Option<usize>, from: usize, moves: u32, /// chosen: flashes a moment before the menu closes
+struct Drop { what: &'static str, n: u32, /// where the highlight is
+    sel: Option<usize>, moves: u32, /// chosen: flashes a moment before the menu closes
     picked: bool }
+/// Other choices take their place: the old ones fade this fast.
 const DROP_OUT: Duration = Duration::from_millis(140);
-const CHOICE: f32 = 54.;
 fn choices_of(what: &str) -> kit::Choices { match what { "model" => kit::MODELS, "effort" => kit::EFFORTS, "mode" => kit::MODES, _ => &[] } }
 /// Which one is in use now.
 fn choice_now(what: &str, now: &str) -> Option<usize> { choices_of(what).iter().position(|&(v, label, _)| now.eq_ignore_ascii_case(v) || now.eq_ignore_ascii_case(label) || what == "model" && now.to_lowercase().starts_with(v)) }
@@ -427,7 +428,7 @@ impl Relay {
         let mut me = Self {
             placed: HashMap::new(), folders: vec![], seen: None, trail: Default::default(), swipe: None, listed: vec![], pending: vec![], open: HashMap::new(), active: None, live: HashSet::new(), busy: HashSet::new(), attention: HashSet::new(), order: HashMap::new(),
             closed_secs: HashSet::new(), expanded: HashSet::new(), modes: HashMap::new(), mode: Mode::Split, meters: vec![], search, hits: HashSet::new(), search_no: 0, update: Value::Null, composer, drafts: HashMap::new(), files: HashMap::new(),
-            over_chat: false, rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, agent_on: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
+            over_chat: false, rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, agent_on: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, fold: Fold::new(), drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
         };
         me.restore_prefs(cx);
         me.load(cx);
@@ -720,6 +721,7 @@ impl Relay {
             self.composer.update(cx, |c, cx| { fill(c, draft, window, cx); c.set_placeholder(format!("Message {name}"), window, cx); });
             self.active = Some(id.into());
             (self.plus, self.kit, self.to, self.agent_on) = (false, None, None, None);
+            (self.drop, self.gone, self.fold) = (None, None, Fold::new());
             if let Some(o) = self.open.get(id) { o.chat.update(cx, |c, _| c.back()); }
         }
         self.attention.remove(id);
@@ -763,7 +765,7 @@ impl Relay {
         self.submit(window, cx);
     }
     fn mount(&mut self, sess: Sess, window: &mut Window, cx: &mut Context<Self>) {
-        let term = cx.new(|cx| { let mut t = TermView::new(sess.id.clone(), cx); t.claude = sess.runtime == "claude"; t });
+        let term = cx.new(|cx| { let mut t = TermView::new(sess.id.clone(), cx); t.claude = sess.runtime == "claude"; t.dir = sess.dir.clone(); t });
         let chat = cx.new(|cx| ChatView::new(sess.id.clone(), sess.dir.clone(), cx));
         let card = cx.new(|cx| Card::new(term.clone(), window, cx));
         let files = cx.new(|cx| Files::new(sess.id.clone(), sess.dir.clone(), window, cx));
@@ -1145,6 +1147,7 @@ impl Relay {
         if let Some(v) = merged(&self.composer.read(cx).value(), &was.0, &text) { self.composer.update(cx, |c, cx| { fill(c, v, window, cx); }); cx.notify(); }
     }
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_drop(cx);
         let Some(id) = self.active.clone() else { return };
         let Some(o) = self.open.get(&id).filter(|o| o.closed.is_none()) else { return };
         let text = self.composer.read(cx).value().to_string();
@@ -1298,6 +1301,8 @@ impl Relay {
         if v.starts_with('/') && !v.contains(char::is_whitespace) {
             if self.kit.as_ref().is_some_and(|k| k.slash) { self.kit_filter(&v, cx); } else { self.kit_open(true, "", cx); }
         } else if self.kit.as_ref().is_some_and(|k| k.slash) { self.kit = None; }
+        // Enter belongs to the message again
+        self.close_drop(cx);
         cx.notify();
     }
     fn kit_open(&mut self, slash: bool, cat: &'static str, cx: &mut Context<Self>) {
@@ -1330,29 +1335,31 @@ impl Relay {
         cx.notify();
     }
     fn open_drop(&mut self, what: &'static str, now: &str, cx: &mut Context<Self>) {
-        // the press that closed it is the first half of a click on its own button
-        let again = self.drop.is_some_and(|d| d.what == what) || self.gone.as_ref().is_some_and(|(d, at)| d.what == what && at.elapsed() < Duration::from_millis(400));
-        self.close_drop(cx);
         self.kit = None;
-        if again { self.gone = self.gone.filter(|g| g.1.elapsed() < DROP_OUT); return cx.notify(); }
-        self.gone = None;
+        if self.drop.is_some_and(|d| d.what == what) { self.close_drop(cx); return cx.notify(); }
+        self.set_plus(false, cx);
+        // still folding in: it turns around
+        let back = self.drop.is_none() && self.fold.moving() && self.gone.is_some_and(|g| g.0.what == what);
+        self.gone = self.drop.take().map(|d| (d, Instant::now()));
+        self.fold.set(true, !back);
         self.drops += 1;
-        let sel = choice_now(what, now);
-        self.drop = Some(Drop { what, n: self.drops, sel, from: sel.unwrap_or(0), moves: 0, picked: false });
+        self.drop = Some(Drop { what, n: self.drops, sel: choice_now(what, now), moves: 0, picked: false });
         cx.notify();
     }
     fn close_drop(&mut self, cx: &mut Context<Self>) {
         let Some(d) = self.drop.take() else { return };
         self.gone = Some((d, Instant::now()));
+        self.fold.set(false, false);
         cx.notify();
-        cx.spawn(async move |this, cx| { cx.background_executor().timer(DROP_OUT).await; let _ = this.update(cx, |_, cx| cx.notify()); }).detach();
+        let len = self.fold.len();
+        cx.spawn(async move |this, cx| { cx.background_executor().timer(len).await; let _ = this.update(cx, |_, cx| cx.notify()); }).detach();
     }
     fn point(&mut self, to: Option<usize>, cx: &mut Context<Self>) {
         let Some(d) = self.drop.as_mut().filter(|d| d.sel != to && !d.picked) else { return };
-        (d.from, d.sel, d.moves) = (d.sel.or(to).unwrap_or(0), to, d.moves + 1);
+        (d.sel, d.moves) = (to, d.moves + 1);
         cx.notify();
     }
-    /// Shows the choice for a moment, closes the menu, then switches.
+    /// Shows the choice for a moment, folds the box in, then switches.
     fn choose(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(d) = self.drop.as_mut().filter(|d| !d.picked) else { return };
         (d.sel, d.picked) = (Some(i), true);
@@ -1500,12 +1507,8 @@ impl Relay {
         }
         if let Some(d) = self.drop.filter(|d| !d.picked && self.ask.is_none() && self.page.is_none() && (d.what != "context")) {
             let n = choices_of(d.what).len();
-            let on = match (k.key.as_str(), d.what) { ("down", "effort") | ("left", "effort") | ("up", "model" | "mode") => Some(false), ("up" | "right", "effort") | ("down", "model" | "mode") => Some(true), _ => None };
-            if let Some(on) = on {
-                let to = match (d.sel, on) { (None, true) => 0, (None, false) => n - 1, (Some(i), true) => (i + 1) % n, (Some(i), false) => (i + n - 1) % n };
-                self.point(Some(to), cx);
-                return cx.stop_propagation();
-            }
+            let to = match (k.key.as_str(), d.sel) { ("down", None) => Some(0), ("down", Some(i)) => Some((i + 1) % n), ("up", i) => Some((i.unwrap_or(0) + n - 1) % n), _ => None };
+            if to.is_some() { self.point(to, cx); return cx.stop_propagation(); }
             if k.key == "enter" { if let Some(i) = d.sel { self.choose(i, cx); return cx.stop_propagation(); } }
         }
         if in_box && self.plus && self.kit.is_none() && k.key == "escape" { self.set_plus(false, cx); return cx.stop_propagation(); }
@@ -2038,67 +2041,58 @@ impl Relay {
             .child(div().text_size(px(15.)).text_color(theme::t3()).child(if secs < 6 { "Opening" } else { "Still reading the chat. Long ones take longer" }))
     }
     fn pop() -> Div { div().absolute().occlude().rounded(px(6.)).bg(theme::plate2()).border_1().border_color(theme::line2()).p(px(6.)).shadow_lg() }
-    /// The menu of a button, over the row of buttons. `out`: it is closing.
-    fn choices(&self, m: Drop, out: bool, now: &str, used: u64, raw: &str, cx: &Context<Self>) -> AnyElement {
-        let what = m.what;
-        let cur = choice_now(what, now);
+    /// The choices of a button, inside the message box. `fade`: others take their place.
+    fn choices(&self, m: Drop, fade: bool, used: u64, raw: &str, cx: &Context<Self>) -> AnyElement {
+        let (what, fold) = (m.what, self.fold);
+        let cur = self.values.get(what).and_then(|now| choice_now(what, now));
         let list = choices_of(what);
-        let head = |a: &str, b: &str| div().h(px(30.)).px(px(12.)).flex().items_center().justify_between().label(px(13.)).text_color(theme::t4()).child(theme::up(a)).child(div().text_color(theme::accent()).child(theme::up(b)));
-        // each one comes in a moment after the one before it
-        let step = move |i: usize, d: Div| { let all = 300. + i as f32 * 28.; d.relative().with_animation(SharedString::from(format!("in {} {i}", m.n)), Animation::new(Duration::from_millis(all as u64)), move |d, t| { let t = glide((t * all - i as f32 * 28.) / 300.); d.opacity(t).top(px(6. * (1. - t))) }) };
-        let (tall, body): (f32, AnyElement) = match what {
-            "context" => {
-                let at = kit::compact_at(raw);
-                (78., div().child(div().h(px(28.)).px(px(8.)).flex().items_center().label(px(12.)).text_color(theme::t4()).child(theme::up(&format!("{} of {} used", kit::short(used), kit::short(at)))))
-                    .child(div().id("compact").h(px(34.)).px(px(8.)).flex().items_center().gap(px(8.)).rounded(px(4.)).cursor_pointer().text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(theme::t1()).hover(|s| s.bg(theme::plate3())).child(Self::icon("archive", 14., theme::t3())).child("Compact now").on_click(cx.listener(|t, _, _, cx| {
-                        t.close_drop(cx);
-                        let Some(id) = t.active.clone() else { return };
-                        let rows = t.rows(&id, cx);
-                        if kit::status(&rows).is_some() || screen_state(&rows) != Screen::Ready { return t.say("Wait until Claude is done", cx); }
-                        send("terminal-input", vec![json!(id), json!("\x15/compact")]);
-                        cx.spawn(async move |_, cx| { cx.background_executor().timer(Duration::from_millis(250)).await; send("terminal-input", vec![json!(id), json!("\r")]); }).detach();
-                        t.say("Compacting…", cx);
-                    }))).into_any_element())
-            }
-            "effort" => {
-                let sel = m.sel.or(cur).unwrap_or(0);
-                let full = sel + 1 == list.len();
-                let bars = div().id("bars").px(px(12.)).pt(px(6.)).flex().gap(px(5.)).on_hover(cx.listener(move |t, on: &bool, _, cx| if !on { t.point(cur, cx) })).children(list.iter().enumerate().map(|(i, _)| {
-                    let c = if m.picked || full { theme::accent() } else if i <= sel { theme::t1() } else { theme::t1().opacity(0.1) };
-                    div().id(("bar", i)).flex_1().h(px(32.)).flex().items_end().cursor_pointer().on_hover(cx.listener(move |t, on: &bool, _, cx| if *on { t.point(Some(i), cx) })).on_click(cx.listener(move |t, _, _, cx| t.choose(i, cx)))
-                        .child(step(i, div().w_full().h(px(10. + 5. * i as f32 + if i == sel { 2. } else { 0. })).rounded(px(3.)).bg(c)))
-                }));
-                let names = div().px(px(12.)).pt(px(7.)).flex().gap(px(5.)).label(px(12.)).children(list.iter().enumerate().map(|(i, l)| div().flex_1().min_w_0().flex().justify_center().text_color(if i == sel { theme::t1() } else { theme::t4() }).child(theme::up(l.1))));
-                let about = div().mx(px(6.)).mt(px(12.)).mb(px(6.)).px(px(12.)).py(px(9.)).rounded(px(5.)).bg(theme::inset()).child(div().label(px(16.)).text_color(theme::accent()).child(theme::up(list[sel].1))).child(div().text_size(px(13.)).line_height(px(18.)).truncate().text_color(theme::t3()).child(list[sel].2));
-                (190., div().child(head("Effort", now)).child(bars).child(names).child(about).into_any_element())
-            }
-            _ => {
-                let (from, to) = (m.from as f32 * CHOICE, m.sel.unwrap_or(m.from) as f32 * CHOICE);
-                let bar = m.sel.map(|_| div().absolute().left_0().right_0().h(px(CHOICE - 2.)).rounded(px(5.)).bg(if m.picked { theme::accent().opacity(0.14) } else { theme::plate3() }).child(div().absolute().left_0().top(px(10.)).bottom(px(10.)).w(px(3.)).rounded(px(2.)).bg(theme::accent()))
-                    .with_animation(SharedString::from(format!("glide {} {}", m.n, m.moves)), Animation::new(Duration::from_millis(220)), move |d, t| d.top(px(from + (to - from) * glide(t)))));
-                let items = list.iter().enumerate().map(|(i, &(_, label, about))| {
-                    let (on, hot) = (cur == Some(i), m.sel == Some(i));
-                    let mark = svg().path(if on || m.picked && hot { "ui/dia.svg" } else { "ui/diao.svg" }).size(px(12.)).flex_none().text_color(if on || hot { theme::accent() } else { theme::t4() });
-                    div().id(("choice", i)).h(px(CHOICE - 2.)).cursor_pointer().on_hover(cx.listener(move |t, on: &bool, _, cx| if *on { t.point(Some(i), cx) })).on_click(cx.listener(move |t, _, _, cx| t.choose(i, cx)))
-                        .child(step(i, div().size_full().px(px(12.)).flex().items_center().gap(px(12.))
-                            .child(if hot { mark.with_animation(SharedString::from(format!("spin {}", m.moves)), Animation::new(Duration::from_millis(250)), |v, t| v.with_transformation(Transformation::rotate(percentage(0.25 * glide(t))))).into_any_element() } else { mark.into_any_element() })
-                            .child(div().flex_1().min_w_0().child(div().label(px(17.)).text_color(theme::t1()).child(theme::up(label))).child(div().text_size(px(13.)).line_height(px(18.)).truncate().text_color(theme::t3()).child(about)))
-                            .children(on.then(|| div().flex_none().px(px(7.)).h(px(20.)).flex().items_center().rounded(px(3.)).bg(theme::accent()).label(px(12.)).text_color(theme::ink()).child(theme::up("Now"))))))
-                });
-                (44. + CHOICE * list.len() as f32, div().child(head(if what == "model" { "Model" } else { "Mode" }, now)).child(div().relative().flex().flex_col().gap(px(2.)).children(bar).children(items)).into_any_element())
-            }
+        let live = !fade && fold.open;
+        let place = move |d: Stateful<Div>, i: usize, n: usize| {
+            let (y, d) = (tiles::spot(i, n), d.absolute().left_0().right_0().h(px(tiles::ROW)).rounded(px(5.)));
+            if fade { return d.bottom(px(y)).into_any_element(); }
+            d.with_animation(SharedString::from(format!("tile {i} {}", fold.turn)), Animation::new(fold.len()), move |d, t| d.bottom(px(tiles::pose(y, i, fold.ms(t))))).into_any_element()
         };
-        // it unfolds upwards from the button
-        let card = div().absolute().occlude().overflow_hidden().flex().flex_col().justify_end().rounded(px(8.)).bg(theme::plate2()).border_1().border_color(theme::line2()).shadow_lg()
-            .map(|d| if what == "context" { d.right_0().w_full().min_w(px(176.)) } else { d.left_0().w_full().min_w(px(300.)) })
-            .child(div().flex_none().p(px(if what == "context" { 5. } else { 6. })).child(body))
-            .when(!out, |d| d.on_mouse_down_out(cx.listener(|t, _, _, cx| t.close_drop(cx))));
-        let life = if out { Animation::new(DROP_OUT) } else { Animation::new(Duration::from_millis(320)) };
-        deferred(div().absolute().left_0().right_0().bottom(relative(1.)).child(card.with_animation(SharedString::from(format!("drop {} {out}", m.n)), life, move |d, t| {
-            let t = glide(t);
-            if out { d.opacity(1. - t).bottom(px(10. - 6. * t)).max_h(px(tall * (1. - 0.3 * t) + 14.)) }
-            else { let d = d.opacity((t * 1.4).min(1.)).bottom(px(10. * t)); if t < 1. { d.max_h(px((tall + 14.) * t)) } else { d } }
-        }))).with_priority(2).into_any_element()
+        let all: Vec<AnyElement> = if what == "context" {
+            let at = kit::compact_at(raw);
+            let part = (used as f32 / at as f32).min(1.);
+            let c = if part >= 0.9 { theme::danger() } else if part >= 0.7 { rgb(0xffb648).into() } else { theme::accent() };
+            let row = div().size_full().pl(px(14.)).pr(px(5.)).flex().items_center().gap(px(14.))
+                .child(div().flex_none().label(px(15.)).text_color(theme::t2()).child(theme::up(&format!("{} of {} used", kit::short(used), kit::short(at)))))
+                .child(div().flex_1().min_w_0().h(px(4.)).rounded(px(2.)).bg(theme::t1().opacity(0.08)).child(div().h_full().rounded(px(2.)).w(relative(part)).bg(c)))
+                .child(div().id("compact").flex_none().h(px(34.)).px(px(12.)).flex().items_center().gap(px(8.)).rounded(px(5.)).cursor_pointer().label(px(15.)).text_color(theme::t1()).bg(theme::plate3()).hover(|s| s.bg(theme::line2())).child(Self::icon("archive", 14., theme::t3())).child(theme::up("Compact now")).on_click(cx.listener(move |t, _, _, cx| {
+                    if !live { return; }
+                    t.close_drop(cx);
+                    let Some(id) = t.active.clone() else { return };
+                    let rows = t.rows(&id, cx);
+                    if kit::status(&rows).is_some() || screen_state(&rows) != Screen::Ready { return t.say("Wait until Claude is done", cx); }
+                    send("terminal-input", vec![json!(id), json!("\x15/compact")]);
+                    cx.spawn(async move |_, cx| { cx.background_executor().timer(Duration::from_millis(250)).await; send("terminal-input", vec![json!(id), json!("\r")]); }).detach();
+                    t.say("Compacting…", cx);
+                })));
+            vec![place(div().id("used").bg(theme::plate2()).child(row), 0, 1)]
+        } else {
+            list.iter().enumerate().map(|(i, &(_, label, about))| {
+                let (on, hot) = (cur == Some(i), m.sel == Some(i));
+                let lit = if on || hot { theme::accent() } else { theme::t4() };
+                let mark = if what == "effort" {
+                    // how much of it
+                    div().flex_none().h(px(13.)).flex().items_end().gap(px(2.)).children((0..list.len()).map(|k| div().w(px(3.)).h(px(5. + 2. * k as f32)).rounded(px(1.)).bg(if k <= i { lit } else { theme::t1().opacity(0.1) }))).into_any_element()
+                } else {
+                    let mark = svg().path(if on || m.picked && hot { "ui/dia.svg" } else { "ui/diao.svg" }).size(px(12.)).flex_none().text_color(lit);
+                    if hot && m.moves > 0 { mark.with_animation(SharedString::from(format!("spin {}", m.moves)), Animation::new(Duration::from_millis(250)), |v, t| v.with_transformation(Transformation::rotate(percentage(0.25 * glide(t))))).into_any_element() } else { mark.into_any_element() }
+                };
+                let body = div().size_full().px(px(14.)).flex().items_center().gap(px(12.)).child(div().flex_none().w(px(23.)).flex().justify_center().child(mark))
+                    .child(div().flex_1().min_w_0().child(div().label(px(17.)).line_height(px(20.)).text_color(theme::t1()).child(theme::up(label))).child(div().text_size(px(13.)).line_height(px(17.)).truncate().text_color(theme::t3()).child(about)))
+                    .children(on.then(|| div().flex_none().px(px(7.)).h(px(20.)).flex().items_center().rounded(px(3.)).bg(theme::accent()).label(px(12.)).text_color(theme::ink()).child(theme::up("Now"))));
+                let tile = div().id((what, i)).cursor_pointer().bg(if m.picked && hot { theme::plate2().blend(theme::accent().opacity(0.16)) } else if hot { theme::plate3() } else { theme::plate2() })
+                    .on_hover(cx.listener(move |t, on: &bool, _, cx| if *on && live { t.point(Some(i), cx) })).on_click(cx.listener(move |t, _, _, cx| if live { t.choose(i, cx) }))
+                    .child(body)
+                    .children(hot.then(|| div().absolute().left_0().top(px(12.)).bottom(px(12.)).w(px(3.)).rounded(px(2.)).bg(theme::accent())));
+                place(tile, i, list.len())
+            }).collect()
+        };
+        let layer = div().absolute().inset_0().children(all);
+        if fade { layer.with_animation(SharedString::from(format!("fade {}", m.n)), Animation::new(DROP_OUT), |d, t| d.opacity(1. - t)).into_any_element() } else { layer.into_any_element() }
     }
     fn kit_menu(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let k = self.kit.as_ref()?;
@@ -2144,8 +2138,7 @@ impl Relay {
         let vals = [("model", "Model", model), ("effort", "Effort", effort), ("mode", "Mode", kit::mode(&rows).map(String::from)), ("context", "Context", (used > 0).then(|| format!("{pct}%")))];
         // a narrow chat keeps the values and drops the names
         let narrow = (self.win_w - self.side_w) * if matches!(self.mode(), Mode::Split | Mode::Code) { self.chat_w } else { 1. } < px(640.);
-        let (shown, out) = match (self.drop, self.gone) { (Some(d), _) => (Some(d), false), (_, Some((d, at))) if at.elapsed() < DROP_OUT => (Some(d), true), _ => (None, false) };
-        let (mut open_list, mut ctx_list, mut ctx_pill) = (None, None, None);
+        let mut ctx_pill = None;
         let mut pills: Vec<AnyElement> = vec![];
         let (opening, turn) = (self.plus, self.plus_at.0);
         // beside the "+" buttons there is only room for the values
@@ -2158,7 +2151,6 @@ impl Relay {
             let on = self.drop.is_some_and(|d| d.what == k);
             // Claude writes "opus-5-6" and "medium"; the menu's own spelling where it is the same thing
             let v = match choice_now(k, &v) { Some(i) if k != "model" || choices_of(k)[i].1.eq_ignore_ascii_case(&v) => choices_of(k)[i].1.to_string(), _ => { let mut c = v.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() } };
-            if let Some(d) = shown.filter(|d| d.what == k) { let l = Some(self.choices(d, out, &v, used, &raw, cx)); if k == "context" { ctx_list = l } else { open_list = l } }
             let w = 24. + wide(&v) + if narrow { 0. } else { wide(name) + 7. };
             if k == "context" { ctx_w = w + 8. } else { base += w + bricks::GAP }
             let warn = if pct >= 90 { theme::danger() } else { rgb(0xffb648).into() };
@@ -2172,8 +2164,6 @@ impl Relay {
                 // a new value rolls up into place
                 .child(div().relative().text_color(c).child(theme::up(&v)).with_animation(SharedString::from(format!("roll {k} {v}")), Animation::new(Duration::from_millis(420)), |d, t| { let t = glide(t); d.opacity(t).top(px(11. * (1. - t))) }))
                 .children(ctx.then(|| div().absolute().left(px(10.)).right(px(10.)).bottom(px(3.)).h(px(2.)).rounded(px(1.)).bg(if on { theme::ink().opacity(0.15) } else { theme::t1().opacity(0.08) }).child(div().h_full().rounded(px(1.)).w(relative(pct as f32 / 100.)).bg(if pct >= 70 { warn } else if on { theme::ink() } else { theme::accent() }))))
-                // the tip that ties the open menu to its button
-                .children((on && !ctx).then(|| deferred(div().absolute().left_0().right_0().top(px(-18.)).flex().justify_center().child(Self::icon("dia", 16., theme::plate2()).with_animation("tip", Animation::new(Duration::from_millis(320)), |v, t| v.opacity(if t < 0.4 { 0. } else { 1. })))).with_priority(3)))
                 .on_click(cx.listener(move |t, _, _, cx| t.open_drop(k, &now, cx))).into_any_element();
             if ctx { ctx_pill = Some(pill) } else { pills.push(pill) }
         }
@@ -2202,10 +2192,19 @@ impl Relay {
             (layer, div().with_animation(SharedString::from(format!("room {turn}")), Animation::new(len), move |d, t| d.h(px(bricks::air(tall, clock(t))))), over)
         }).map(|(l, s, o)| ((Some(l), Some(s)), o));
         let ((layer, space), over) = cats.unwrap_or(((None, None), 0.));
-        // over the buttons and exactly as wide as the row of them
         // these make room for the ones that land beside the cross
         let push = div().with_animation(SharedString::from(format!("over {turn}")), Animation::new(len), move |d, t| d.pl(px(over * bricks::spring(clock(t), 0.022, 0.72))));
-        let pills = div().flex().child(push).child(div().relative().flex().flex_wrap().gap(px(6.)).children(open_list).children(pills));
+        let pills = div().flex().child(push).child(div().relative().flex().flex_wrap().gap(px(6.)).children(pills));
+        // what one of them opened
+        if let Some(d) = self.drop { self.fold.fit(choices_of(d.what).len().max(1)); }
+        let fold = self.fold;
+        let tray = (fold.open || fold.moving()).then(|| {
+            let old = self.gone.filter(|g| !fold.open || g.1.elapsed() < DROP_OUT).map(|g| g.0);
+            let layers: Vec<AnyElement> = old.into_iter().chain(self.drop).map(|d| self.choices(d, fold.open && self.drop != Some(d), used, &raw, cx)).collect();
+            // cut off right above the buttons, with a little air at the top for the bounce
+            div().relative().child(div().absolute().left_0().right_0().bottom_0().top(px(-6.)).overflow_hidden().children(layers))
+                .with_animation(SharedString::from(format!("tray {}", fold.turn)), Animation::new(fold.len()), move |d, t| d.h(px(fold.height(t))))
+        });
         let kit = self.kit_menu(cx);
         let starting = self.open.get(&id).is_some_and(|o| !o.up);
         let working = self.busy.contains(&id);
@@ -2245,6 +2244,7 @@ impl Relay {
             .child(div().label(px(14.)).text_color(theme::t3()).child(theme::up(&format!("{done} of {} done", todos.len()))))
             .children(todos.iter().map(|t| div().flex().items_center().gap(px(9.)).child(svg().path(match t.2.as_str() { "completed" => "ui/check.svg", "in_progress" => "ui/dia.svg", _ => "ui/diao.svg" }).size(px(11.)).flex_none().text_color(if t.2 == "in_progress" { theme::accent() } else { theme::t4() })).child(div().min_w_0().text_color(match t.2.as_str() { "completed" => theme::t4(), "in_progress" => theme::t1(), _ => theme::t2() }).child(t.1.clone())))));
         div().flex_none().px(px(24.)).pb(px(18.)).pt(px(8.)).children(list).children(line).child(div().relative().rounded(px(6.)).bg(theme::plate()).border_1().border_color(theme::line2()).p(px(10.))
+            .when(self.drop.is_some(), |d| d.on_mouse_down_out(cx.listener(|t, _, _, cx| t.close_drop(cx))))
             .children(kit)
             .children((starting || working).then(|| div().absolute().top(px(-1.)).left(px(6.)).right(px(6.)).h(px(2.)).overflow_hidden().child(div().absolute().h_full().w(relative(0.25)).flex()
                 // only along the straight part of the edge, and soft at both ends: the corners are round
@@ -2273,8 +2273,9 @@ impl Relay {
             .children(self.to.as_ref().filter(|t| t.0 == id).map(|(_, a)| div().flex().pb(px(6.)).child(div().id("to").h(px(24.)).max_w_full().px(px(8.)).flex().items_center().gap(px(7.)).rounded(px(4.)).bg(theme::plate2()).cursor_pointer().hover(|s| s.bg(theme::plate3()))
                 .child(div().flex_none().label(px(13.)).text_color(theme::accent()).child(theme::up("To agent"))).child(div().min_w_0().truncate().text_size(px(14.)).text_color(theme::t1()).child(a.desc.clone())).child(Self::icon("x", 10., theme::t3()))
                 .on_click(cx.listener(|t, _, window, cx| t.see_main(window, cx))))))
-            .child(div().child(Textarea::new(&self.composer).appearance(false).bordered(false)))
+            .child(div().on_mouse_down(MouseButton::Left, cx.listener(|t, _, _, cx| t.close_drop(cx))).child(Textarea::new(&self.composer).appearance(false).bordered(false)))
             .child(div().h(px(6.)))
+            .children(tray)
             .child(div().relative().children(layer).children(space).child(div().flex().items_end().gap(px(8.))
                 .child(div().id("attach").size(px(34.)).flex_none().flex().items_center().justify_center().rounded(px(5.)).cursor_pointer().map(|d| if opening { d.bg(theme::paper()) } else { d.bg(theme::plate2()).hover(|s| s.bg(theme::plate3())) })
                     // the plus turns into a cross
@@ -2286,7 +2287,7 @@ impl Relay {
                     cx.notify();
                 })))
                 .child(div().flex_1().min_w_0().child(pills))
-                .child(div().relative().flex_none().flex().gap(px(8.)).children(ctx_list).children(ctx_pill).child(div().id("send").w(px(46.)).h(px(34.)).flex_none().flex().items_center().justify_center().rounded(px(5.)).cursor_pointer().bg(if ready { theme::paper() } else { theme::plate2() }).child(Self::icon("send", 16., if ready { theme::ink() } else { theme::t4() })).on_click(cx.listener(|t, _, window, cx| t.submit(window, cx))))))))
+                .child(div().relative().flex_none().flex().gap(px(8.)).children(ctx_pill).child(div().id("send").w(px(46.)).h(px(34.)).flex_none().flex().items_center().justify_center().rounded(px(5.)).cursor_pointer().bg(if ready { theme::paper() } else { theme::plate2() }).child(Self::icon("send", 16., if ready { theme::ink() } else { theme::t4() })).on_click(cx.listener(|t, _, window, cx| t.submit(window, cx))))))))
     }
     fn asking(id: &str, lines: &[String]) -> impl IntoElement {
         let key = |name: &'static str, bytes: &'static str, main: bool| {

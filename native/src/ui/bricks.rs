@@ -8,7 +8,7 @@ const N: usize = 7;
 const NEXT: f32 = 20.;
 const LOOSE: f32 = 16.;
 const LEAN: f32 = 45.;
-const LAND: f32 = 460.;
+pub const LAND: f32 = 460.;
 /// The whole movement, in ms. Closing plays it backwards, faster, and slows down to its end.
 pub const ALL: f32 = (N - 1) as f32 * NEXT + LOOSE + LEAN + LAND;
 pub const BACK: f32 = 1.45;
@@ -38,7 +38,7 @@ pub fn spring(ms: f32, speed: f32, damp: f32) -> f32 {
     1. - (-d * ms).exp() * ((w * ms).cos() + d / w * (w * ms).sin())
 }
 /// The same, but at rest for sure once `LAND` is over.
-fn rest(ms: f32, speed: f32, damp: f32) -> f32 { let t = (ms / LAND).clamp(0., 1.); 1. - (1. - spring(ms, speed, damp)) * (1. - t * t * t * t) }
+pub fn rest(ms: f32, speed: f32, damp: f32) -> f32 { let t = (ms / LAND).clamp(0., 1.); 1. - (1. - spring(ms, speed, damp)) * (1. - t * t * t * t) }
 
 /// Where a button lies: from the left edge of the cross, and from the bottom of its row up.
 #[derive(Clone, Copy, Debug, PartialEq)]

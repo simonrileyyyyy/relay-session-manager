@@ -8,22 +8,34 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_component::input::{Input, InputEvent, InputState};
 use serde_json::json;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub struct Card {
     term: Entity<TermView>,
+    /// What is shown, and what the screen says right now: for a moment they may differ.
     pub panel: Option<Panel>,
+    real: Option<Panel>,
+    lost: Option<Instant>,
+    aim: Option<Aim>,
+    /// The row the arrow keys sent so far lead to.
+    nudged: Option<(usize, String)>,
+    /// The panel the text boxes were set up for.
+    set_for: Option<String>,
     rev: u64,
     /// Relay is answering this panel itself: nothing of it is shown.
     quiet: bool,
     text: Entity<InputState>,
     search: Entity<InputState>,
-    typed: Option<std::time::Instant>,
+    typed: Option<Instant>,
     chain: Option<Task<()>>,
     scroll: ScrollHandle,
     pub focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
+/// The row you went to, shown before Claude has drawn it.
+struct Aim { key: String, nth: usize, at: Instant, chosen: bool }
+/// Claude redraws in pieces: a panel that is gone for less than this was never gone.
+const BLINK: Duration = Duration::from_millis(130);
 pub struct Moved;
 impl EventEmitter<Moved> for Card {}
 
@@ -43,10 +55,21 @@ fn cap(s: &str) -> String { let mut c = s.chars(); c.next().map(|f| f.to_upperca
 struct Hand<'a> { card: WeakEntity<Card>, cx: &'a mut AsyncApp }
 impl Hand<'_> {
     async fn wait(&self, ms: u64) { self.cx.background_executor().timer(Duration::from_millis(ms)).await; }
-    fn read(&mut self) -> Option<Panel> { self.card.update(self.cx, |c, cx| { c.read(cx); c.panel.clone() }).ok().flatten() }
+    fn read(&mut self) -> Option<Panel> { self.card.update(self.cx, |c, cx| { c.read(cx); c.real.clone() }).ok().flatten() }
     fn rev(&mut self) -> u64 { self.card.update(self.cx, |c, cx| c.term.read(cx).rev).unwrap_or(0) }
     fn send(&mut self, k: &str) { let _ = self.card.update(self.cx, |c, cx| send("terminal-input", vec![json!(c.term.read(cx).id), json!(k)])); }
+    /// Arrow keys go out without waiting; before anything else the screen has to catch up with them.
+    async fn settle(&mut self) {
+        let Some((nth, key)) = self.card.update(self.cx, |c, _| c.nudged.take()).ok().flatten() else { return };
+        for _ in 0..24 {
+            self.wait(25).await;
+            if self.read().is_none_or(|p| p.rows().get(nth).is_some_and(|r| r.cur && r.key == key)) { break; }
+        }
+        let mut seen = self.rev();
+        for _ in 0..10 { self.wait(50).await; let now = self.rev(); if now == seen { break; } seen = now; }
+    }
     async fn step(&mut self, keys: &str, max: u64) -> Option<Panel> {
+        self.settle().await;
         let before = self.read();
         self.send(keys);
         for _ in 0..max / 25 { self.wait(25).await; if self.read() != before { break; } }
@@ -55,9 +78,12 @@ impl Hand<'_> {
         for _ in 0..10 { self.wait(50).await; let now = self.rev(); if now == seen { break; } seen = now; }
         self.read()
     }
+    /// What you chose is done, or could not be reached.
+    fn free(&mut self) { let _ = self.card.update(self.cx, |c, cx| { c.aim = None; cx.notify(); }); }
     /// Walks the cursor to a row, checking the screen after every key.
     async fn go(&mut self, key: &str, id: &str, nth: usize) -> Option<Panel> {
         let names = |p: &Panel| p.rows().iter().map(|r| r.key.clone()).collect::<Vec<_>>();
+        self.settle().await;
         let mut p = self.read()?;
         // two rows with the same name: only trust the position while the list stands still
         let twins = p.rows().iter().filter(|r| r.key == key).count() > 1;
@@ -84,9 +110,9 @@ impl Card {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subs = vec![
             cx.subscribe_in(&text, window, |c, _, e: &InputEvent, window, cx| if matches!(e, InputEvent::PressEnter { .. }) { c.answer(window, cx); }),
-            cx.subscribe(&search, |c, _, e: &InputEvent, _| if matches!(e, InputEvent::Change) { c.typed = Some(std::time::Instant::now()); }),
+            cx.subscribe(&search, |c, _, e: &InputEvent, _| if matches!(e, InputEvent::Change) { c.typed = Some(Instant::now()); }),
         ];
-        Self { term, panel: None, rev: u64::MAX, quiet: false, text, search, typed: None, chain: None, scroll: ScrollHandle::new(), focus: cx.focus_handle(), _subs: subs }
+        Self { term, panel: None, real: None, lost: None, aim: None, nudged: None, set_for: None, rev: u64::MAX, quiet: false, text, search, typed: None, chain: None, scroll: ScrollHandle::new(), focus: cx.focus_handle(), _subs: subs }
     }
     fn read(&mut self, cx: &mut Context<Self>) {
         let t = self.term.read(cx);
@@ -96,7 +122,36 @@ impl Card {
         // a panel taller than the window (/usage): its top has scrolled out of view
         if p.is_none() && !t.screen().iter().any(|l| l.trim_start().starts_with("─────")) { p = parse(&t.styled(120)); }
         if self.quiet { p = None; }
-        if p != self.panel { self.panel = p; cx.emit(Moved); cx.notify(); }
+        self.real = p.clone();
+        if p.is_none() && self.panel.is_some() && !self.quiet {
+            if self.lost.get_or_insert_with(Instant::now).elapsed() < BLINK { self.rev = u64::MAX; return; }
+        }
+        self.lost = None;
+        if p != self.panel {
+            let there = |a: &Aim| !a.chosen && p.as_ref().is_some_and(|p| p.rows().get(a.nth).is_some_and(|r| r.cur && r.key == a.key));
+            if p.as_ref().map(|p| &p.id) != self.panel.as_ref().map(|p| &p.id) || self.aim.as_ref().is_some_and(there) { self.aim = None; }
+            self.panel = p;
+            cx.emit(Moved);
+            cx.notify();
+        }
+    }
+    fn chosen(&self) -> bool { self.aim.as_ref().is_some_and(|a| a.chosen) }
+    fn aim_at(&mut self, nth: usize, key: String, chosen: bool, cx: &mut Context<Self>) { self.aim = Some(Aim { key, nth, at: Instant::now(), chosen }); cx.notify(); }
+    /// An arrow key in a list: the row lights up at once and the key goes straight to Claude.
+    fn nudge(&mut self, down: bool, cx: &mut Context<Self>) -> bool {
+        let Some(p) = self.panel.as_ref().filter(|p| p.in_list && !p.side) else { return false };
+        let rows = p.rows();
+        let Some(at) = self.aim.as_ref().map(|a| a.nth).or_else(|| rows.iter().position(|r| r.cur)) else { return false };
+        // past the end each list does its own thing: that is for Claude to show
+        let Some(to) = (if down { Some(at + 1) } else { at.checked_sub(1) }).filter(|i| rows.get(*i).is_some_and(|r| !r.free)) else { return false };
+        let key = rows[to].key.clone();
+        self.aim_at(to, key.clone(), false, cx);
+        self.queue(cx, async move |h| {
+            let _ = h.card.update(h.cx, |c, _| c.nudged = Some((to, key)));
+            h.send(if down { "\x1b[B" } else { "\x1b[A" });
+            h.wait(20).await;
+        });
+        true
     }
     pub fn quiet(&self) -> bool { self.quiet }
     pub fn set_quiet(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -107,9 +162,11 @@ impl Card {
     }
     /// Called several times a second for the session on screen.
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let was = self.panel.as_ref().map(|p| p.id.clone());
         self.read(cx);
-        if was != self.panel.as_ref().map(|p| p.id.clone()) {
+        if self.aim.as_ref().is_some_and(|a| a.at.elapsed() > Duration::from_millis(if a.chosen { 8000 } else { 900 })) { self.aim = None; cx.notify(); }
+        let now = self.panel.as_ref().map(|p| p.id.clone());
+        if self.set_for != now {
+            self.set_for = now;
             let ph = match &self.panel { Some(p) if p.side => "Ask a side question…".into(), Some(p) => p.input.as_ref().filter(|i| !i.placeholder.is_empty()).map(|i| i.placeholder.clone()).unwrap_or("Type your own answer…".into()), None => String::new() };
             let sph = self.panel.as_ref().and_then(|p| p.search.as_ref()).map(|s| (cap(&s.placeholder), s.value.clone())).unwrap_or_default();
             self.text.update(cx, |t, cx| { t.set_value("", window, cx); t.set_placeholder(ph, window, cx); });
@@ -127,12 +184,16 @@ impl Card {
         self.chain = Some(cx.spawn(async move |card, cx| { if let Some(p) = prev { p.await; } f(&mut Hand { card, cx }).await; }));
     }
     fn row(&mut self, i: usize, extra: Option<String>, cx: &mut Context<Self>) {
-        let Some((id, r)) = self.panel.as_ref().and_then(|p| Some((p.id.clone(), (*p.rows().get(i)?).clone()))) else { return };
+        if self.chosen() { return; }
+        let Some((id, r, enter)) = self.panel.as_ref().and_then(|p| { let r = (*p.rows().get(i)?).clone(); Some((p.id.clone(), r.clone(), p.press_for(&r) == "\r")) }) else { return };
+        if extra.is_none() { self.aim_at(i, r.key.clone(), enter, cx); }
         self.queue(cx, async move |h| {
-            let Some(p) = h.go(&r.key, &id, i).await else { return };
+            let Some(p) = h.go(&r.key, &id, i).await else { return h.free() };
             if let Some(t) = extra { h.send(&t); h.wait(200).await; h.send("\r"); h.wait(200).await; return; }
             let k = p.rows().iter().find(|x| x.key == r.key).map(|x| p.press_for(x)).unwrap_or("\r");
-            h.step(k, 700).await;
+            let was = Some(p);
+            // it stays marked as chosen while Claude is still busy with it
+            if h.step(k, 700).await != was || k != "\r" { h.free(); }
         });
     }
     fn tab(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -204,8 +265,20 @@ impl Card {
             }
             _ => return,
         };
-        self.press(b.into(), cx);
         cx.stop_propagation();
+        if self.chosen() && b != "\x1b" { return; }
+        if matches!(k, "up" | "down") && self.nudge(k == "down", cx) { return; }
+        // Enter on a row is the same as clicking it
+        if b == "\r" {
+            let at = self.panel.as_ref().filter(|p| p.in_list).and_then(|p| { let l = p.rows(); let i = self.aim.as_ref().map(|a| a.nth).or_else(|| l.iter().position(|r| r.cur))?; l.get(i).filter(|r| !r.free && p.press_for(r) == "\r").map(|_| i) });
+            if let Some(i) = at { return self.row(i, None, cx); }
+        }
+        // never on another row than the one that is lit
+        if let Some(i) = self.aim.as_ref().filter(|_| matches!(b, "\r" | " ")).map(|a| a.nth) {
+            let Some((id, key)) = self.panel.as_ref().and_then(|p| Some((p.id.clone(), p.rows().get(i)?.key.clone()))) else { return };
+            return self.queue(cx, async move |h| if h.go(&key, &id, i).await.is_some() { h.step(b, 700).await; });
+        }
+        self.press(b.into(), cx);
     }
     fn field(&self, i: &Entity<InputState>) -> Div { div().h(px(40.)).px(px(6.)).flex().items_center().rounded(px(5.)).bg(theme::inset()).border_1().border_color(theme::line2()).child(div().flex_1().min_w_0().child(Input::new(i).appearance(false).bordered(false))) }
     fn button(id: impl Into<ElementId>, label: &str, main: bool) -> Stateful<Div> {
@@ -225,13 +298,16 @@ impl Card {
                 Line::More(d, t) => { let d = *d; div().id(("more", (d + 1) as usize)).h(px(30.)).px(px(10.)).flex().items_center().rounded(px(5.)).cursor_pointer().text_color(theme::t3()).hover(|s| s.bg(theme::plate2())).child(t.clone()).on_click(cx.listener(move |c, _, _, cx| c.more(d, cx))).into_any_element() }
                 Line::Row(r) => {
                     let i = *n; *n += 1;
+                    let aimed = self.aim.as_ref().filter(|a| a.nth == i);
+                    let (cur, taken) = (if self.aim.is_some() { aimed.is_some() } else { r.cur }, aimed.is_some_and(|a| a.chosen));
                     if r.free { return self.field(&self.text).into_any_element(); }
-                    div().id(("row", i)).flex().items_center().gap(px(10.)).min_h(px(38.)).py(px(6.)).px(px(10.)).rounded(px(5.)).cursor_pointer().when(r.cur, |d| d.bg(theme::plate3())).hover(|s| s.bg(theme::plate3()))
+                    div().id(("row", i)).flex().items_center().gap(px(10.)).min_h(px(38.)).py(px(6.)).px(px(10.)).rounded(px(5.)).cursor_pointer().when(cur, |d| d.bg(theme::plate3())).when(self.chosen() && !taken, |d| d.opacity(0.4)).hover(|s| s.bg(theme::plate3()))
                         .children(r.boxed.then(|| div().flex_none().size(px(16.)).rounded(px(3.)).border_1().border_color(if r.on { theme::accent() } else { theme::t4() }).when(r.on, |d| d.bg(theme::accent()))))
                         .children(r.n.map(|n| div().flex_none().w(px(16.)).label(px(15.)).text_color(theme::t4()).child(n.to_string())))
                         .child(div().flex_1().min_w_0().child(div().text_color(theme::t1()).font_weight(FontWeight::MEDIUM).child(r.label.clone())).children((!r.desc.is_empty()).then(|| div().text_size(px(14.)).line_height(px(20.)).text_color(theme::t3()).child(r.desc.clone()))))
                         .children(r.now.then(|| div().flex_none().label(px(13.)).text_color(theme::accent()).child(theme::up("Current"))))
                         .children((!r.meta.is_empty()).then(|| div().flex_none().max_w(relative(0.5)).truncate().text_color(theme::t3()).child(r.meta.clone())))
+                        .children(taken.then(|| svg().path("ui/diao.svg").flex_none().size(px(14.)).text_color(theme::accent()).with_animation("taken", Animation::new(Duration::from_millis(1100)).repeat(), |v, t| v.with_transformation(Transformation::rotate(percentage(t))))))
                         .on_click(cx.listener(move |c, _, _, cx| c.row(i, None, cx))).into_any_element()
                 }
             })).into_any_element(),

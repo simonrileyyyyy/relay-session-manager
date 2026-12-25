@@ -51,6 +51,40 @@ pub fn in_rows(rows: [&str; 3], cols: usize) -> Vec<(usize, usize, String)> {
     out
 }
 
+/// Files of the session's folder that are named with spaces in a row ("My clip.mp4"): (from, to, name), in columns.
+pub fn names_in(row: &str, dir: &str) -> Vec<(usize, usize, String)> {
+    static NAME: Lazy<Regex> = Lazy::new(|| Regex::new(r"\.[A-Za-z][A-Za-z0-9]{0,5}(?::\d+){0,2}$").unwrap());
+    let mut out: Vec<(usize, usize, String)> = vec![];
+    if dir.is_empty() { return out; }
+    // where each word starts, and whether it stands right behind the one before it
+    let mut words: Vec<(usize, &str, bool)> = vec![];
+    let mut at = 0;
+    for w in row.split(' ') { if !w.is_empty() { words.push((at, w, at > 0 && !row[..at - 1].ends_with(' '))); } at += w.len() + 1; }
+    for j in 1..words.len() {
+        let end = words[j].0 + words[j].1.trim_end_matches(['.', ',', ';', ':', '!', '"', '\'', '`', ')', ']', '…']).len();
+        if !NAME.is_match(&row[..end]) { continue; }
+        let mut first = j;
+        while first > 0 && j - first < 14 && words[first].2 { first -= 1; }
+        // the longest name that is really there
+        let hit = (first..j).find_map(|i| {
+            let from = words[i].0 + words[i].1.len() - words[i].1.trim_start_matches(['"', '\'', '`', '(', '[']).len();
+            let t = row.get(from..end)?;
+            let bare = LINE.captures(t).map_or(t, |c| c.get(1).unwrap().as_str());
+            (!bare.contains(['"', '<', '>', '|', '*', '?', ':', '│']) && Path::new(dir).join(bare).is_file()).then(|| (from, t))
+        });
+        if let Some((from, t)) = hit { let a = row[..from].chars().count(); out.push((a, a + t.chars().count(), t.to_string())); }
+    }
+    out
+}
+/// Where the hidden address behind a word in the terminal leads: a web page or a path.
+pub fn behind(uri: &str) -> Option<String> {
+    if uri.starts_with("http://") || uri.starts_with("https://") { return Some(uri.into()); }
+    static AT: Lazy<Regex> = Lazy::new(|| Regex::new(r"#L(\d+).*$").unwrap());
+    let p = path_of(uri).filter(|p| !p.is_empty())?;
+    let p = AT.replace(&p, ":$1").into_owned();
+    Some(if cfg!(windows) { p.replace('/', "\\") } else { p })
+}
+
 const OURS: &str = "relay:";
 fn pack(p: &str) -> String { p.bytes().fold(String::from(OURS), |mut s, b| { if b.is_ascii_alphanumeric() { s.push(b as char) } else { s.push_str(&format!("%{b:02X}")) } s }) }
 /// What a link in an answer leads to: a path, or None for a web address.
@@ -58,7 +92,7 @@ pub fn path_of(url: &str) -> Option<String> {
     let own = url.strip_prefix(OURS);
     if own.is_none() && (url.contains("://") && !url.starts_with("file://") || url.starts_with("mailto:") || url.starts_with('#')) { return None; }
     let raw = own.unwrap_or(url);
-    let raw = raw.strip_prefix("file:///").or(raw.strip_prefix("file://")).unwrap_or(raw);
+    let raw = (if cfg!(windows) { raw.strip_prefix("file:///") } else { None }).or(raw.strip_prefix("file://")).unwrap_or(raw);
     let (b, mut o, mut i) = (raw.as_bytes(), vec![], 0);
     while i < b.len() {
         match (b[i] == b'%').then(|| raw.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok()) { Some(v) => { o.push(v); i += 3; } None => { o.push(b[i]); i += 1; } }
@@ -143,6 +177,16 @@ mod tests {
             assert_eq!(in_rows(["", &a, &b], cols), vec![(2, cols, v.to_string())], "{cut}");
             assert_eq!(in_rows([&a, &b, ""], cols), vec![(2, b.chars().count(), v.to_string())], "{cut}");
         }
+        // only its name, in the session's folder
+        std::fs::write(dir.join("Blue Sky vs 2.mp4"), "").unwrap();
+        assert_eq!(names_in("● File: Blue Sky vs 2.mp4", d), vec![(8, 25, "Blue Sky vs 2.mp4".to_string())]);
+        assert_eq!(names_in("  ünï (Blue Sky vs 2.mp4), ok", d), vec![(7, 24, "Blue Sky vs 2.mp4".to_string())]);
+        assert!(names_in("Last  Guy vs 2.mp4 and no such.mp4", d).is_empty());
+        // hidden behind a word
+        assert_eq!(behind("file:///G:/My%20Files/a%20b.mp4#L12").as_deref(), Some("G:\\My Files\\a b.mp4:12"));
+        assert_eq!(behind("G:/My Files/a b.mp4").as_deref(), Some("G:\\My Files\\a b.mp4"));
+        assert_eq!(behind("https://a.dev/x%20y").as_deref(), Some("https://a.dev/x%20y"));
+        assert_eq!(behind("mailto:a@b.c"), None);
         // answers
         let l = |t: &str| linked(t, d);
         assert_eq!(l(&format!("in `{v}` now")), format!("in [`{v}`]({}) now", pack(v)));

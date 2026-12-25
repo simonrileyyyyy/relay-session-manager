@@ -34,6 +34,12 @@ fn run(line: &str, window: &mut Window, cx: &mut App) -> String {
         "shot" => match window.render_to_image().and_then(|i| Ok(i.save(rest)?)) { Ok(()) => "ok".into(), Err(e) => e.to_string() },
         // what Ctrl+V finds: the text of a file
         "clip" => { super::pasted::CLIP.set(std::fs::read_to_string(rest).ok()); "ok".into() }
+        // how long the window takes to draw: cost <times>
+        "cost" => {
+            let mut ms: Vec<f32> = (0..n.first().map_or(20, |n| *n as usize).max(1)).map(|_| { let t = std::time::Instant::now(); window.refresh(); window.draw(cx).clear(cx); t.elapsed().as_secs_f32() * 1000. }).collect();
+            ms.sort_by(f32::total_cmp);
+            format!("middle {:.1} ms, worst {:.1} ms", ms[ms.len() / 2], ms[ms.len() - 1])
+        }
         "size" => format!("{:?} scale {}", window.viewport_size(), window.scale_factor()),
         "move" => { window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx); "ok".into() }
         "click" => {

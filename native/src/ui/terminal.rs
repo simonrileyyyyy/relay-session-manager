@@ -57,6 +57,8 @@ pub struct TermView {
     pub closed: bool,
     pub got_output: bool,
     pub claude: bool,
+    /// the session's folder
+    pub dir: String,
     /// what was pasted here last: Claude's box only shows labels for long texts
     pub pastes: Vec<String>,
     /// goes up with every piece of output
@@ -175,7 +177,7 @@ impl TermView {
         Self {
             id, term, events, parser: Processor::new(), focus: cx.focus_handle(), size,
             cell: Size { width: px(8.), height: px(18.) }, origin: Point::default(), dragging: false, link: None, paths: Default::default(), scroll_rest: 0.,
-            marked: None, ready: false, closed: false, got_output: false, claude: false, pastes: vec![], rev: 0,
+            marked: None, ready: false, closed: false, got_output: false, claude: false, dir: String::new(), pastes: vec![], rev: 0,
         }
     }
 
@@ -398,9 +400,21 @@ impl TermView {
             let row = |l: i32| -> String { if l < -(g.history_size() as i32) || l >= self.size.1 as i32 { return String::new(); } (0..self.size.0).map(|c| g[Line(l)][Column(c)].c).collect() };
             let rows = [-1, 0, 1].map(|d| row(p.line.0 + d));
             let chars: Vec<char> = rows[1].chars().collect();
-            if self.paths.0 != rows { self.paths = (rows.clone(), super::links::in_rows([&rows[0], &rows[1], &rows[2]], self.size.0)); }
+            // a word with an address behind it, as Claude writes its links
+            let (line, on) = (Line(p.line.0), g[Line(p.line.0)][Column(p.column.0)].hyperlink());
+            let hidden = on.and_then(|h| {
+                let to = super::links::behind(h.uri())?;
+                let same = |c: &usize| g[line][Column(*c)].hyperlink().as_ref() == Some(&h);
+                let from = (0..p.column.0).rev().take_while(same).last().unwrap_or(p.column.0);
+                Some((from, (p.column.0..self.size.0).take_while(same).last().unwrap_or(p.column.0) + 1, to))
+            });
+            if self.paths.0 != rows {
+                let mut l = super::links::in_rows([&rows[0], &rows[1], &rows[2]], self.size.0);
+                l.extend(super::links::names_in(&rows[1], &self.dir));
+                self.paths = (rows.clone(), l);
+            }
             let at = (p.line.0 + self.term.grid().display_offset() as i32) as usize;
-            let new = self.paths.1.iter().find(|l| (l.0..l.1).contains(&p.column.0)).cloned().or_else(|| link_at(&chars, p.column.0)).map(|(a, b, t)| (at, a, b, t));
+            let new = hidden.or_else(|| self.paths.1.iter().find(|l| (l.0..l.1).contains(&p.column.0)).cloned()).or_else(|| link_at(&chars, p.column.0)).map(|(a, b, t)| (at, a, b, t));
             if new != self.link { self.link = new; cx.notify(); }
             return;
         }
