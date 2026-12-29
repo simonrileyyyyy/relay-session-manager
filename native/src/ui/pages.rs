@@ -280,7 +280,7 @@ impl Pages {
             Self::option("Remote Control", "Always on lets you pick up new sessions from the Claude app on your phone.", self.seg("remoteControl", &[("", "Off"), ("on", "Always on")], &g("remoteControl"), true, cx)).into_any_element(),
             Self::option("Review edits", "Claude shows each edit in the Code view and waits for you to accept it.", self.seg("reviewEdits", &[("", "Off"), ("on", "On")], &g("reviewEdits"), true, cx)).into_any_element(),
             Self::group("Reading").into_any_element(),
-            Self::option("Open sessions in", "Chat reads like a conversation. Terminal shows the raw screen.", self.seg("openIn", &[("chat", "Chat"), ("terminal", "Terminal"), ("split", "Split")], &l("openIn", "split"), false, cx)).into_any_element(),
+            Self::option("Open sessions in", "Chat reads like a conversation. Terminal shows the raw screen.", self.seg("openIn", &[("chat", "Chat"), ("terminal", "Terminal"), ("split", "Split")], &l("openIn", "terminal"), false, cx)).into_any_element(),
             Self::option("Text size", "Size of chat messages.", self.seg("size", &[("s", "Small"), ("m", "Medium"), ("l", "Large")], &l("size", "m"), false, cx)).into_any_element(),
             Self::option("File links", "What happens when you click a file name in the chat.", self.seg("fileOpen", &[("editor", "In Relay"), ("app", "Default app")], &l("fileOpen", "editor"), false, cx)).into_any_element(),
             Self::group("Look").into_any_element(),

@@ -15,9 +15,11 @@ mod links;
 mod menu;
 mod office;
 mod pages;
+mod peek;
 mod panel; mod pasted;
 mod player;
 mod projects;
+mod rewind;
 mod terminal;
 #[cfg(feature = "testing")]
 mod testing;

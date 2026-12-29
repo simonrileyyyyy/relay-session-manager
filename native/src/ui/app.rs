@@ -2,6 +2,7 @@
 use super::backend::{ask, send};
 use super::bricks;
 use super::tiles::{self, Fold};
+use super::rewind::{stage, Search, Stage, Step};
 use super::card::{Card, Moved};
 use super::chat::{ChatEvent, ChatView};
 use super::crew::{Do as CrewDo, Hand, Live};
@@ -197,6 +198,8 @@ pub struct Relay {
     pub to: Option<(String, Live)>,
     /// The agent whose own conversation is on screen.
     pub agent_on: Option<super::crew::Seen>,
+    /// The command Claude left running whose output is open.
+    pub peek: Option<super::peek::Peek>,
     /// The session whose list of agents is being worked right now.
     pub crewing: Option<String>,
     /// Every opening throws them differently.
@@ -215,6 +218,7 @@ pub struct Relay {
     bar_held: bool,
     chat_w: f32,
     win_w: Pixels,
+    pub win_h: Pixels,
     drag: Option<Drag>,
     loaded: bool,
     power: Value,
@@ -427,8 +431,8 @@ impl Relay {
         }).detach();
         let mut me = Self {
             placed: HashMap::new(), folders: vec![], seen: None, trail: Default::default(), swipe: None, listed: vec![], pending: vec![], open: HashMap::new(), active: None, live: HashSet::new(), busy: HashSet::new(), attention: HashSet::new(), order: HashMap::new(),
-            closed_secs: HashSet::new(), expanded: HashSet::new(), modes: HashMap::new(), mode: Mode::Split, meters: vec![], search, hits: HashSet::new(), search_no: 0, update: Value::Null, composer, drafts: HashMap::new(), files: HashMap::new(),
-            over_chat: false, rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, agent_on: None, crewing: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, fold: Fold::new(), drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
+            closed_secs: HashSet::new(), expanded: HashSet::new(), modes: HashMap::new(), mode: Mode::Terminal, meters: vec![], search, hits: HashSet::new(), search_no: 0, update: Value::Null, composer, drafts: HashMap::new(), files: HashMap::new(),
+            over_chat: false, rename: None, ask: None, toast: None, zoom: None, watch: None, reading: None, kit: None, kit_q, plus: false, plus_at: (0, Instant::now()), plus_from: 0., pushed: None, push_next: None, taken_back: None, chord: None, esc: None, aside: HashMap::new(), killed: String::new(), values: HashMap::new(), window: window.window_handle(), held: None, aim: None, groups: HashMap::new(), held_dir: None, aim_dir: None, dirs: vec![], list_at: ScrollHandle::new(), edge: 0., to: None, agent_on: None, crewing: None, peek: None, plus_seed: 0, kit_shut: None, drop: None, gone: None, fold: Fold::new(), drops: 0, picked: HashMap::new(), side_w: px(340.), bar_held: false, chat_w: 0.4, win_w: px(1400.), win_h: px(900.), drag: None, loaded: false, power: Value::Null, again: Again::default(), page: None, look: Value::Null, fresh: None, agents: vec![], _subs: subs,
         };
         me.restore_prefs(cx);
         me.load(cx);
@@ -449,7 +453,6 @@ impl Relay {
                 t.placed = serde_json::from_value(p["placed"].clone()).unwrap_or_default();
                 if let Some(w) = p["side"].as_f64() { t.side_w = px(w as f32); }
                 if let Some(w) = p["chat"].as_f64() { t.chat_w = w as f32; }
-                t.mode = mode_of(p["mode"].as_str()).unwrap_or(Mode::Split);
                 for (k, v) in p["modes"].as_object().into_iter().flatten() { if let Some(m) = mode_of(v.as_str()) { t.modes.insert(k.clone(), m); } }
                 cx.notify();
             });
@@ -476,7 +479,7 @@ impl Relay {
         }).detach();
     }
     fn set_look(&mut self, look: Value, cx: &mut Context<Self>) {
-        if let Some(m) = mode_of(look["openIn"].as_str()).filter(|_| look["openIn"] != self.look["openIn"]) { self.mode = m; }
+        self.mode = opens_in(&look);
         super::theme::set(&look, cx);
         self.look = look;
         cx.notify();
@@ -489,7 +492,7 @@ impl Relay {
         let sub = cx.subscribe_in(&page, window, |t, _, e: &PageEvent, window, cx| match e {
             PageEvent::Close => { t.page = None; t.focus_input(window, cx); cx.notify(); }
             PageEvent::Say(s) => t.say(s.clone(), cx),
-            PageEvent::Look(l) => { if let Some(m) = mode_of(l["openIn"].as_str()).filter(|_| l["openIn"] != t.look["openIn"]) { t.mode = m; } t.look = l.clone(); }
+            PageEvent::Look(l) => { t.mode = opens_in(l); t.look = l.clone(); }
             PageEvent::Changed => t.load(cx),
             PageEvent::Restart(how) => t.restart_relay(how, cx),
             PageEvent::Session(id) => { t.page = None; t.open_session(id.clone(), window, cx); }
@@ -525,7 +528,7 @@ impl Relay {
     fn save_prefs(&self, cx: &App) {
         let name = |m: &Mode| match m { Mode::Chat => "chat", Mode::Terminal => "terminal", Mode::Split => "split", Mode::Code => "code" };
         let modes: Map<String, Value> = self.modes.iter().map(|(k, m)| (k.clone(), json!(name(m)))).collect();
-        ask(cx, "set-setting", vec![json!("nativeUi"), json!({ "closed": self.closed_secs, "expanded": self.expanded, "side": f32::from(self.side_w), "chat": self.chat_w, "mode": name(&self.mode), "modes": modes, "placed": self.placed })]).detach();
+        ask(cx, "set-setting", vec![json!("nativeUi"), json!({ "closed": self.closed_secs, "expanded": self.expanded, "side": f32::from(self.side_w), "chat": self.chat_w, "modes": modes, "placed": self.placed })]).detach();
     }
 
     // ---------------------------------------------------------------- data
@@ -634,7 +637,8 @@ impl Relay {
         o.files.update(cx, |f, cx| f.rekey(new.into(), cx));
         o.term.update(cx, |t, cx| { t.id = new.into(); t.attach(cx); });
         let dir = o.sess.dir.clone();
-        o.chat = cx.new(|cx| ChatView::new(new.into(), dir, cx));
+        let claude = o.sess.runtime == "claude";
+        o.chat = cx.new(|cx| { let mut c = ChatView::new(new.into(), dir, cx); c.can_rewind = claude; c });
         o._subs.push(cx.subscribe_in(&o.chat, window, Self::on_chat));
         self.open.insert(new.into(), o);
         for p in self.pending.iter_mut().filter(|p| p.id == old) { p.id = new.into(); }
@@ -650,6 +654,7 @@ impl Relay {
     }
 
     fn tick(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if n % 3 == 0 && self.again.ready && crate::only::asked() { self.come_here(window, cx); }
         self.run_again(n, window, cx);
         // loading: is the program itself on screen yet?
         let mut redraw = false;
@@ -694,6 +699,7 @@ impl Relay {
         }
         if self.page.is_none() && self.mode() == Mode::Code { if let Some(o) = self.active.as_ref().and_then(|a| self.open.get(a)) { o.files.clone().update(cx, |f, cx| if n % 20 == 0 || f.empty() { f.refresh(window, cx) }); } }
         if n % if self.live.is_empty() { 300 } else { 30 } == 0 { self.poll_live(cx); }
+        if n % 3 == 0 && self.peek.is_some() { self.peek_more(cx); if n % 9 == 0 { redraw = true; } }
         if n % 300 == 0 { redraw = true; } // "5m" ages
         if redraw { cx.notify(); }
     }
@@ -721,6 +727,7 @@ impl Relay {
             self.composer.update(cx, |c, cx| { fill(c, draft, window, cx); c.set_placeholder(format!("Message {name}"), window, cx); });
             self.active = Some(id.into());
             (self.plus, self.kit, self.to, self.agent_on) = (false, None, None, None);
+            self.peek = None;
             (self.drop, self.gone, self.fold) = (None, None, Fold::new());
             if let Some(o) = self.open.get(id) { o.chat.update(cx, |c, _| c.back()); }
         }
@@ -766,7 +773,7 @@ impl Relay {
     }
     fn mount(&mut self, sess: Sess, window: &mut Window, cx: &mut Context<Self>) {
         let term = cx.new(|cx| { let mut t = TermView::new(sess.id.clone(), cx); t.claude = sess.runtime == "claude"; t.dir = sess.dir.clone(); t });
-        let chat = cx.new(|cx| ChatView::new(sess.id.clone(), sess.dir.clone(), cx));
+        let chat = cx.new(|cx| { let mut c = ChatView::new(sess.id.clone(), sess.dir.clone(), cx); c.can_rewind = sess.runtime == "claude"; c });
         let card = cx.new(|cx| Card::new(term.clone(), window, cx));
         let files = cx.new(|cx| Files::new(sess.id.clone(), sess.dir.clone(), window, cx));
         let subs = vec![cx.subscribe_in(&files, window, |t, _, e: &FilesEvent, window, cx| match e {
@@ -778,11 +785,18 @@ impl Relay {
             // closed: back to where you type
             if card.read(cx).panel.is_none() && card.read(cx).focus.contains_focused(window, cx) { t.composer.update(cx, |c, cx| c.focus(window, cx)); }
             cx.notify();
-        }), cx.subscribe_in(&chat, window, Self::on_chat), cx.subscribe_in(&term, window, |t, _, e: &TermEvent, window, cx| match e { TermEvent::Pasted => t.saw_picture(cx), TermEvent::Act(d, p) => t.path_do(*d, p.clone(), window, cx), TermEvent::Link(l) => if let Some(n) = picture_no(l) { t.show_picture(n, cx) } else if l.starts_with("http") { ask(cx, "open-external", vec![json!(l)]).detach() } else { t.open_path(l.clone(), window, cx) } })];
+        }), cx.subscribe_in(&chat, window, Self::on_chat), cx.subscribe_in(&term, window, |t, _, e: &TermEvent, window, cx| t.on_term(e, window, cx))];
         self.open.insert(sess.id.clone(), Open { sess, term, chat, card, files, started: Instant::now(), up: false, early: Early::Not, text_at: None, closed: None, pics: (0, vec![]), draft: (String::new(), Instant::now()), taken: String::new(), had: Default::default(), typing: Rc::default(), _subs: subs });
     }
+    pub fn on_term(&mut self, e: &TermEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match e {
+            TermEvent::Pasted => self.saw_picture(cx),
+            TermEvent::Act(d, p) => self.path_do(*d, p.clone(), window, cx),
+            TermEvent::Link(l) => if let Some(n) = picture_no(l) { self.show_picture(n, cx) } else if l.starts_with("http") { ask(cx, "open-external", vec![json!(l)]).detach() } else { self.open_path(l.clone(), window, cx) }
+        }
+    }
     pub fn on_chat(&mut self, _: &Entity<ChatView>, e: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match e { ChatEvent::Grow(p) => self.watch(p.clone(), cx), ChatEvent::Open(p) => self.open_path(p.clone(), window, cx), ChatEvent::Act(d, p) => self.path_do(*d, p.clone(), window, cx), ChatEvent::Read(t) => { self.reading = Some(super::pasted::Open::new(t.clone())); cx.notify(); } ChatEvent::Zoom(i) => { self.zoom = Some(i.clone().into()); cx.notify(); } ChatEvent::Agent(tool) => self.see(tool, window, cx) }
+        match e { ChatEvent::Grow(p) => self.watch(p.clone(), cx), ChatEvent::Open(p) => self.open_path(p.clone(), window, cx), ChatEvent::Act(d, p) => self.path_do(*d, p.clone(), window, cx), ChatEvent::Read(t) => { self.reading = Some(super::pasted::Open::new(t.clone())); cx.notify(); } ChatEvent::Zoom(i) => { self.zoom = Some(i.clone().into()); cx.notify(); } ChatEvent::Agent(tool) => self.see(tool, window, cx), ChatEvent::Rewind(texts, later) => self.rewind(texts.clone(), *later, cx) }
     }
     /// The whole path of one seen in the open session, and its line.
     fn full(&self, p: &str) -> (String, Option<u32>) {
@@ -865,7 +879,10 @@ impl Relay {
             let g = |x: &str| k[x].as_str().unwrap_or("").to_string();
             let id = g("id");
             self.again.left.retain(|l| *l != id);
-            if self.open.contains_key(&id) { continue; }
+            // one that stands there as stopped runs after all
+            let seen = self.active.as_ref() == Some(&id);
+            if self.open.get(&id).is_some_and(|o| o.closed.is_none()) { continue; }
+            self.open.remove(&id);
             let sess = self.find(&id).unwrap_or_else(|| {
                 let shell = k["shell"] == true;
                 let s = Sess { id: id.clone(), title: if shell { "Terminal" } else { "New session" }.into(), dir: g("dir"), runtime: if g("runtime").is_empty() { "claude".into() } else { g("runtime") }, modified: now_ms(), shell, ..Default::default() };
@@ -883,9 +900,19 @@ impl Relay {
                 if let Some(o) = self.open.get_mut(&id) { o.had = (u["had"].as_str().unwrap_or("").into(), ids_of(&u["pastes"])); }
             }
             self.start(sess, false, Map::new(), cx);
-            if self.active.is_none() && self.again.saved["active"] == id.as_str() { self.show(&id, window, cx); }
+            if seen || self.active.is_none() && self.again.saved["active"] == id.as_str() { self.show(&id, window, cx); }
             cx.notify();
         }
+    }
+    /// Somebody started Relay again: this one comes to the front, and takes over sessions that were left alone.
+    fn come_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        log::info!("[only] started again: to the front");
+        if std::env::var_os("RELAY_TEST").is_none() { window.activate_window(); cx.activate(true); }
+        let job = ask(cx, "rl-take-back", vec![]);
+        cx.spawn(async move |this, cx| {
+            let r = job.await;
+            let _ = this.update(cx, |t, _| t.again.kept.extend(r.as_array().cloned().unwrap_or_default()));
+        }).detach();
     }
     /// Closes and opens Relay (`updater-install`: with the new version); the sessions run on.
     pub fn restart_relay(&mut self, how: &'static str, cx: &mut Context<Self>) {
@@ -967,7 +994,18 @@ impl Relay {
             opts.insert("mcpEmulation".into(), json!(review));
             opts.extend(extra);
             let Ok(job) = this.update(cx, |_, cx| ask(cx, "open-terminal", vec![json!(id), json!(dir), json!(fresh), Value::Object(opts)])) else { return };
-            let r = job.await;
+            let mut r = job.await;
+            // it runs, but not here: if nobody has it, it is ours again
+            if r["error"].as_str().is_some_and(|e| e.ends_with("already open")) {
+                let Ok(job) = this.update(cx, |_, cx| ask(cx, "rl-take-back", vec![])) else { return };
+                let kept = job.await;
+                if let Some(k) = kept.as_array().into_iter().flatten().find(|k| k["id"] == id.as_str()).cloned() {
+                    log::info!("[reopen] {id} was still running");
+                    let _ = this.update(cx, |t, _| { if let Some(o) = t.open.get_mut(&id) { o.closed = Some(String::new()); } t.again.kept.push(k); });
+                    return;
+                }
+                r = json!({ "error": "It is open in another Relay window. Go on with it there, or close that window first." });
+            }
             let _ = this.update(cx, |t, cx| {
                 let Some(o) = t.open.get_mut(&id) else { return };
                 if r["ok"].as_bool() == Some(true) { o.term.update(cx, |x, cx| x.attach(cx)); t.live.insert(id.clone()); }
@@ -1130,6 +1168,13 @@ impl Relay {
         if d != o.draft.0 { o.draft = (d, Instant::now()); return; }
         // settled: not while a key or one of Relay's own commands is still coming in
         if o.draft.1.elapsed() < Duration::from_millis(400) { return; }
+        // "Rewind" closed: with your message back in the box, the conversation went back to before it
+        let undo = { let c = o.card.read(cx); c.undo.clone().filter(|_| c.panel.is_none() && !c.quiet()).map(|u| (u, c.later)) };
+        if let Some(((row, at), later)) = undo {
+            let back = !d.is_empty() && !row.starts_with("Summarize");
+            if back { let text = super::pasted::resolve(&d, &o.term.read(cx).pastes).map_or(d.clone(), |r| r.0); o.chat.update(cx, |c, cx| c.rewound(&text, later, cx)); }
+            if back || at.elapsed() > Duration::from_secs(4) { o.card.update(cx, |c, _| c.undo = None); }
+        }
         if !d.is_empty() {
             let t = o.term.read(cx);
             if kit::status(&t.screen()).is_none() { if let Some((text, _)) = super::pasted::resolve(&d, &t.pastes) { o.chat.update(cx, |c, cx| c.cancelled(&text, cx)); } }
@@ -1153,7 +1198,7 @@ impl Relay {
         let text = self.composer.read(cx).value().to_string();
         let body = text.trim_end_matches('\n').to_string();
         let files = self.files.get(&id).cloned().unwrap_or_default();
-        if o.card.read(cx).quiet() { return self.say("Wait until the model is switched", cx); }
+        if o.card.read(cx).quiet() { return self.say("One moment, Relay is still changing something", cx); }
         if o.card.read(cx).panel.as_ref().is_some_and(|p| !p.side) || o.up && screen_state(&o.term.read(cx).screen()) == Screen::Asking {
             if body.trim().is_empty() { return send("terminal-input", vec![json!(id), json!("\r")]); }
             return self.say("Finish or close the open panel first", cx);
@@ -1481,6 +1526,47 @@ impl Relay {
             });
         }).detach();
     }
+    /// Opens Claude's own "Rewind" at one of your messages. What to restore is for you to choose, in its card.
+    fn rewind(&mut self, texts: Vec<String>, later: usize, cx: &mut Context<Self>) {
+        let Some((id, o)) = self.active.as_ref().and_then(|a| self.open.get(a).map(|o| (a.clone(), o))) else { return };
+        if o.closed.is_some() || !o.up { return self.say("Continue the session first", cx); }
+        if o.card.read(cx).quiet() { return; }
+        let rows = o.term.read(cx).screen();
+        if o.card.read(cx).panel.is_some() || screen_state(&rows) == Screen::Asking { return self.say("Finish or close the open panel first", cx); }
+        if kit::status(&rows).is_some() || screen_state(&rows) != Screen::Ready { return self.say("Wait until Claude is done", cx); }
+        // the command would mix with it
+        if o.term.read(cx).draft().is_some_and(|d| !d.trim().is_empty()) { return self.say("Send or clear what is in the message box first", cx); }
+        let (term, card, typing) = (o.term.clone(), o.card.clone(), Typing::new(&o.typing));
+        card.update(cx, |c, cx| c.set_quiet(true, cx));
+        cx.spawn(async move |this, cx| {
+            let _typing = typing;
+            let wait = |ms| cx.background_executor().timer(Duration::from_millis(ms));
+            let put = |s: &str| send("terminal-input", vec![json!(id), json!(s)]);
+            let look = |cx: &AsyncApp| term.read_with(cx, |t, _| super::panel::parse(&t.styled(0)).as_ref().and_then(stage));
+            Hand { id: id.clone(), this: this.clone(), cx: cx.clone() }.home().await;
+            put("/rewind"); wait(250).await;
+            put("\r");
+            let (mut find, mut ok, mut lost) = (Search::new(texts, later), false, 0);
+            while lost < 80 {
+                wait(25).await;
+                let Some(Stage::List { at, above, seen }) = look(cx) else { lost += 1; continue };
+                let (key, n) = match find.step(at, above, &seen) { Step::Up(n) => ("\x1b[A", n), Step::Down(n) => ("\x1b[B", n), Step::Here => { ok = true; break; } Step::Gone => break };
+                let goal = if key == "\x1b[A" { at + n } else { at - n };
+                for _ in 0..n { put(key); wait(12).await; }
+                let mut there = false;
+                for _ in 0..60 { wait(25).await; if matches!(look(cx), Some(Stage::List { at, .. }) if at == goal) { there = true; break; } }
+                if !there { lost += 27; }
+            }
+            if ok {
+                card.update(&mut cx.clone(), |c, _| c.later = later);
+                put("\r");
+                for _ in 0..60 { wait(25).await; if matches!(look(cx), Some(Stage::What(_))) { break; } }
+            }
+            card.update(cx, |c, cx| c.set_quiet(false, cx));
+            let open = look(cx).is_some();
+            let _ = this.update(cx, |t, cx| if !open { t.say("Claude's rewind did not open", cx) } else if !ok { t.say("Pick the message to go back to", cx) });
+        }).detach();
+    }
     fn keystroke(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         if ["escape", "up"].contains(&k.key.as_str()) || k.key == "c" && k.modifiers.control { self.taken_back = Some(Instant::now()); self.push_next = None; }
         let (in_box, in_search) = (self.composer.read(cx).focus_handle(cx).is_focused(window), self.kit_q.read(cx).focus_handle(cx).is_focused(window));
@@ -1493,6 +1579,10 @@ impl Relay {
         if let Some(a) = &self.ask {
             if k.key == "enter" && !a.danger { if let Some(f) = self.ask.take().and_then(|mut a| a.run.take()) { f(self, window, cx); } cx.notify(); }
             return cx.stop_propagation();
+        }
+        if let Some(p) = self.peek.as_ref().map(|p| p.term.clone()).filter(|p| p.read(cx).focus.is_focused(window)) {
+            if k.key == "escape" { self.peek_turn(Some(false), window, cx); return cx.stop_propagation(); }
+            if k.key == "c" && (k.modifiers.control || k.modifiers.platform) { p.update(cx, |t, cx| t.press(k, cx)); return cx.stop_propagation(); }
         }
         // wherever the cursor is, as long as the button for it is on the screen
         let bare = self.page.is_none() && self.fresh.is_none() && self.ask.is_none() && self.zoom.is_none() && self.reading.is_none() && self.mode() != Mode::Terminal;
@@ -2442,6 +2532,8 @@ fn split_line(p: &str) -> (String, Option<u32>) {
     static AT: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"^(.{2,}?):(\d+)(?::\d+)?$").unwrap());
     match AT.captures(p) { Some(c) => (c[1].to_string(), c[2].parse().ok()), None => (p.to_string(), None) }
 }
+/// The view of a session you have not picked one for: what Settings says, else the terminal.
+fn opens_in(look: &Value) -> Mode { mode_of(look["openIn"].as_str()).unwrap_or(Mode::Terminal) }
 fn mode_of(s: Option<&str>) -> Option<Mode> { match s? { "chat" => Some(Mode::Chat), "terminal" => Some(Mode::Terminal), "split" => Some(Mode::Split), "code" => Some(Mode::Code), _ => None } }
 pub fn agent_label(r: &str) -> &'static str {
     match r { "codex" => "Codex", "gemini" => "Gemini", "opencode" => "OpenCode", "cursor" => "Cursor", "copilot" => "Copilot", "amp" => "Amp", "antigravity" => "Antigravity", "kiro" => "Kiro", _ => "Claude" }
@@ -2500,6 +2592,7 @@ fn folder_menu(m: PopupMenu, dir: &str, ids: &[String], me: &Entity<Relay>) -> P
 impl Render for Relay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.win_w = window.viewport_size().width;
+        self.win_h = window.viewport_size().height;
         let id = self.active.clone().filter(|a| self.open.contains_key(a));
         let now = id.clone().map(|i| { let shell = self.open[&i].sess.shell; (i, if shell { Mode::Terminal } else { self.mode() }) });
         self.swiping(now, window, cx);
@@ -2629,6 +2722,7 @@ mod tests {
         w.ran = SWIPE;
         assert!(!w.step() && w.away() == 0.);
         assert_eq!(Mode::Split.panes(), (Some(Mode::Terminal), true));
+        assert!(opens_in(&Value::Null) == Mode::Terminal && opens_in(&json!({ "openIn": "split" })) == Mode::Split && opens_in(&json!({ "openIn": "chat" })) == Mode::Chat);
         assert_eq!((Mode::Chat as u8, Mode::Code as u8), (0, 3));
     }
     #[test]

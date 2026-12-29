@@ -396,9 +396,13 @@ fn open_at(p: &Place, id: &str, program: &str, args: &[String], cwd: &str, env: 
     if h["ok"] != true { return Ok(Err(text(&h, "error").to_string())); }
     Ok(Ok(spawned(s, h["pid"].as_u64().map(|p| p as u32), (cols, rows))?))
 }
+/// Whether a keeper has this session, with or without a Relay that shows it.
+fn has(p: &Place, id: &str) -> bool { call(p, json!({ "op": "attach", "id": id })).is_ok_and(|(_, h)| h["ok"] == true || h["error"] == "in use") }
 /// Starts a terminal in the keeper. `None`: there is no keeper, so it has to live in Relay itself.
 pub(crate) fn open(id: &str, program: &str, args: &[String], cwd: &str, env: &Env, cols: u16, rows: u16) -> Option<Result<Spawned, String>> {
     if cfg!(test) || std::env::var_os("RELAY_NO_KEEPER").is_some() { return None; }
+    // the keeper of an older version may have it still: never the same session twice
+    if places().iter().any(|p| p.build != build() && has(p, id)) { return Some(Err("already open".into())); }
     // a second try: it may just have gone, having had nothing to do
     for _ in 0..2 {
         match open_at(&keeper()?, id, program, args, cwd, env, cols, rows) { Ok(r) => return Some(r), Err(e) => log::warn!("[keep] {id}: {e}") }
@@ -483,6 +487,7 @@ mod tests {
         assert!(wait(|| seen.lock().matches("before-1").count() >= 2 || seen.lock().contains("before-1\r\n")), "{}", seen.lock());
         // in use: nobody else gets it
         assert!(back_at(&p).unwrap().is_empty());
+        assert!(has(&p, "s1") && !has(&p, "s2"));
         let super::super::Way::Kept(link, _) = &a.way else { panic!() };
         link.note(&json!({ "seen": seen.lock().len(), "name": "x", "stay": true }));
         // something goes on while Relay is away

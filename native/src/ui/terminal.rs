@@ -191,6 +191,13 @@ impl TermView {
         self.events.0.lock().clear();
         cx.notify();
     }
+    /// Text that only stands here to be read: whatever it asks of a terminal goes nowhere.
+    pub fn print(&mut self, data: &[u8], cx: &mut Context<Self>) {
+        self.rev += 1;
+        self.parser.advance(&mut self.term, data);
+        self.events.0.lock().clear();
+        cx.notify();
+    }
     pub fn feed(&mut self, data: &str, cx: &mut Context<Self>) {
         self.got_output = true;
         self.rev += 1;
@@ -603,6 +610,7 @@ impl Render for TermView {
                 if let Some((_, _, _, l)) = t.link.clone().filter(|l| !l.3.starts_with('[')) { let me = me3.clone(); return path_menu(m, l, move |d, l, cx| me.update(cx, |_, cx| cx.emit(TermEvent::Act(d, l)))); }
                 let (a, b, picked) = (me3.clone(), me3.clone(), t.selected());
                 let m = match picked { Some(p) => m.item(PopupMenuItem::new("Copy").on_click(move |_, _, cx| { cx.write_to_clipboard(ClipboardItem::new_string(p.clone())); a.update(cx, |t, cx| { t.term.selection = None; cx.notify(); }) })), None => m };
+                if t.closed { return m.item(PopupMenuItem::new("Copy all").on_click(move |_, _, cx| { let all = b.read(cx).rows(usize::MAX).join("\n"); cx.write_to_clipboard(ClipboardItem::new_string(all.trim_end().into())); })); }
                 m.item(PopupMenuItem::new("Paste").on_click(move |_, _, cx| b.update(cx, |t, cx| t.paste_clipboard(cx))))
             })
     }

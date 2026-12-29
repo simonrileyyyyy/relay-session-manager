@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ui;
+mod only;
 mod util;
 mod m_agents;
 mod m_core;
@@ -47,6 +48,7 @@ fn main() {
     if let Some(pid) = args.iter().position(|a| a == "--after").and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok()) {
         for _ in 0..200 { if !ui::relay_runs(pid) { break; } std::thread::sleep(std::time::Duration::from_millis(100)); }
     }
+    let Some(_only) = only::first() else { return };
     log::info!("Relay {} starting", env!("CARGO_PKG_VERSION"));
     ui::run();
 }

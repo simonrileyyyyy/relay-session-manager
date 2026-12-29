@@ -303,16 +303,19 @@ pub struct ChatView {
     older: bool,
     list: ListState,
     pub working: bool,
+    /// Your messages have a button to go back to before them.
+    pub can_rewind: bool,
     pub sent_at: Option<std::time::Instant>, agents: HashMap<String, Value>, asked: bool, returned: bool,
 }
-pub enum ChatEvent { Grow(Entity<Player>), Read(SharedString), Open(String), Act(PathDo, String), Zoom(Arc<Image>), Agent(String) }
+pub enum ChatEvent { Grow(Entity<Player>), Read(SharedString), Open(String), Act(PathDo, String), Zoom(Arc<Image>), Agent(String), /// back to before this message: what it says, with its files or without, and how many like it come later
+    Rewind(Vec<String>, usize) }
 impl EventEmitter<ChatEvent> for ChatView {}
 
 impl ChatView {
     pub fn new(id: String, dir: String, cx: &mut Context<Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Bottom, px(800.));
         list.set_follow_mode(FollowMode::Tail);
-        let mut v = Self { agent: id.contains(':'), id, dir, over: None, linked: HashMap::new(), players: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
+        let mut v = Self { agent: id.contains(':'), id, dir, over: None, linked: HashMap::new(), players: HashMap::new(), thread: Thread::default(), offset: json!(0), head: 0, loaded: false, busy: false, older: false, list, working: false, can_rewind: false, agents: HashMap::new(), asked: false, returned: false, sent_at: None };
         v.poll(cx);
         v
     }
@@ -409,6 +412,8 @@ impl ChatView {
         self.sent_at = Some(std::time::Instant::now());
         let n = self.thread.items.len();
         let slash = pastes.is_empty() && files.is_empty() && text.starts_with('/') && !text.contains('\n');
+        // only opens a list, nothing of the conversation
+        if slash && ["/rewind", "/checkpoint"].contains(&text.trim()) { self.list.scroll_to_end(); return cx.notify(); }
         self.thread.items.push(if slash { Item::Command(text.trim().to_string().into()) } else { Item::You { text: text.into(), images: vec![], pastes, files, sending: true } });
         self.list.splice(n..n, 1);
         self.list.scroll_to_end();
@@ -455,11 +460,28 @@ impl ChatView {
         self.list.splice(n..n + 1, 0);
         cx.notify();
     }
+    /// Claude went back to before the message `text` (`later`: how many like it come after it). Its file says so only
+    /// with your next message; until then what was undone is just not shown.
+    pub fn rewound(&mut self, text: &str, later: usize, cx: &mut Context<Self>) {
+        let Some(at) = undone(&self.thread.items, text, later) else { return };
+        let n = self.thread.items.len();
+        self.thread.items.truncate(at);
+        self.list.splice(at..n, 0);
+        self.to_end();
+        cx.notify();
+    }
     pub fn unsent(&mut self, cx: &mut Context<Self>) {
         let (at, n) = (sending_at(&self.thread.items), self.thread.items.len());
         self.thread.items.retain(|i| !matches!(i, Item::You { sending: true, .. }));
         settle(&self.list, &at, &self.thread.items, n);
         cx.notify();
+    }
+    fn ask_rewind(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let words = |i: &Item| match i { Item::You { text, files, sending: false, .. } => { let mut v = vec![text.to_string()]; if !files.is_empty() { v.push(format!("{} {text}", files.join(" "))); } Some(v) } _ => None };
+        let Some(texts) = self.thread.items.get(ix).and_then(words) else { return };
+        let same = super::rewind::bare(&texts[0]);
+        let later = self.thread.items[ix + 1..].iter().filter_map(words).filter(|t| super::rewind::bare(&t[0]) == same).count();
+        cx.emit(ChatEvent::Rewind(texts, later));
     }
     fn toggle(&mut self, ix: usize, cx: &mut Context<Self>) {
         match self.thread.items.get_mut(ix) { Some(Item::Steps { open, .. }) | Some(Item::Agent { open, .. }) => *open = !*open, _ => return }
@@ -510,8 +532,12 @@ impl ChatView {
                 .children((!pastes.is_empty()).then(|| div().flex().flex_wrap().justify_end().gap(px(8.)).pb(px(if text.is_empty() { 0. } else { 8. })).children(pastes.into_iter().enumerate().map(|(k, p)| {
                     super::pasted::card(("paste", k), &p).on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Read(p.clone()))))
                 }))))
-                .children((!text.is_empty()).then(|| div().max_w(relative(0.85)).px(px(14.)).py(px(10.)).rounded(px(6.)).bg(theme::plate2()).text_color(theme::t1())
-                    .child(TextView::markdown(("you", ix), escape_md(&text)).selectable(true)))).into_any_element(),
+                .children((!text.is_empty()).then(|| div().w_full().group("you").flex().justify_end().items_center().gap(px(8.))
+                    .children((self.can_rewind && !sending).then(|| div().id(("rewind", ix)).flex_none().size(px(28.)).flex().items_center().justify_center().rounded(px(5.)).cursor_pointer().invisible().group_hover("you", |s| s.visible()).hover(|s| s.bg(theme::plate2()))
+                        .child(svg().path("ui/rewind.svg").size(px(15.)).text_color(theme::t2())).tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Rewind to before this message").build(window, cx))
+                        .on_click(cx.listener(move |v, _, _, cx| v.ask_rewind(ix, cx)))))
+                    .child(div().min_w_0().max_w(relative(0.85)).px(px(14.)).py(px(10.)).rounded(px(6.)).bg(theme::plate2()).text_color(theme::t1())
+                        .child(TextView::markdown(("you", ix), escape_md(&text)).selectable(true))))).into_any_element(),
             Item::Command(c) => div().flex().justify_end().pt(px(20.)).child(div().px(px(12.)).py(px(8.)).rounded(px(5.)).bg(theme::plate2()).child(Self::code(c).text_color(theme::t1()))).into_any_element(),
             Item::Prose(t) => { let (me, hover, menu) = (cx.entity().downgrade(), cx.entity().downgrade(), cx.entity()); let t = match self.linked.get(&t) { Some(l) => l.clone(), None => { let l: SharedString = super::links::linked(&t, &self.dir).into(); self.linked.insert(t, l.clone()); l } };
                 div().py(px(4.)).context_menu(move |m, window, cx| {
@@ -597,6 +623,11 @@ impl ChatView {
 pub fn file_look(f: &str) -> (&'static str, String) {
     if let Some((_, title)) = crate::m_transcript::share::of(f) { return ("chat", title); }
     (if super::player::is_video(f) || super::player::is_sound(f) { "play" } else { "file" }, f.rsplit(['/', '\\']).next().unwrap_or(f).to_string())
+}
+/// Which of your messages says `text`, when `later` others like it come after it.
+fn undone(items: &[Item], text: &str, later: usize) -> Option<usize> {
+    let want = super::rewind::bare(text);
+    items.iter().enumerate().rev().filter(|(_, i)| is_yours(i, text) || matches!(i, Item::You { text: t, sending: false, .. } if !want.is_empty() && super::rewind::bare(t) == want)).map(|(k, _)| k).nth(later)
 }
 fn is_yours(i: &Item, text: &str) -> bool {
     let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
@@ -686,6 +717,14 @@ impl Render for ChatView {
 mod tests {
     use super::*;
     use core::prelude::v1::test; // gpui has a macro of the same name
+    #[test]
+    fn a_rewind_takes_back_the_right_message() {
+        use super::{undone, Item};
+        let you = |t: &str| Item::You { text: t.to_string().into(), images: vec![], pastes: vec![], files: vec![], sending: false };
+        let l = [you("start"), Item::Prose("ok".into()), you("continue"), Item::Prose("ok".into()), you("make it\n blue"), you("continue")];
+        assert_eq!(["start", "continue", "[Image #2] make it blue", "other"].map(|t| undone(&l, t, 0)), [Some(0), Some(5), Some(4), None]);
+        assert_eq!((undone(&l, "continue", 1), undone(&l, "continue", 2)), (Some(2), None));
+    }
     #[test]
     fn messages_taken_back() {
         use super::{is_yours, Item, Thread};

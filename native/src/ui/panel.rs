@@ -175,6 +175,8 @@ pub fn parse(s: &Screen) -> Option<Panel> {
             let step = ["Next", "Submit", "Continue", "Done"].contains(&t.as_str());
             if !is_cur && !step && c == col && runs.first().is_some_and(|r| bold(&r.1)) && !t.starts_with(['✔', '✓', '⚠', '✘', '◯']) { row_at.insert(i, Line::Head(t)); last = None; continue; }
             let quiet = !is_cur && !WIDE_GAP.is_match(&t) && !NUMBERED.is_match(&t) && !runs.is_empty() && runs.iter().all(|r| muted(&r.1));
+            // Rewind: under each message, right below it, stands what changed since
+            if out.title == "Rewind" && !is_cur && i > 0 && last == Some(i - 1) && !NUMBERED.is_match(&t) { if let Some(Line::Row(r)) = row_at.get_mut(&(i - 1)) { r.desc = t; used.insert(i); last = None; continue; } }
             if !step && !(ticked && c == col + 2 && !quiet) && (c > col || quiet) {
                 if let Some(Line::Row(r)) = last.and_then(|l| row_at.get_mut(&l)) { if !r.desc.is_empty() { r.desc.push(' '); } r.desc.push_str(&t); used.insert(i); continue; }
                 if !(ticked && c == col + 2) { row_at.insert(i, Line::Head(t)); continue; }

@@ -5,7 +5,8 @@ use super::backend::send;
 use super::theme::{self, *};
 use gpui::prelude::*;
 use super::chat::ChatView;
-use gpui::{div, px, svg, pulsating_between, Animation, AnimationExt as _, AnyElement, AsyncApp, Context, Entity, SharedString, Subscription, WeakEntity, Window};
+use super::menu::ContextMenuExt as _;
+use gpui::{percentage, Transformation, div, px, svg, pulsating_between, Animation, AnimationExt as _, AnyElement, AsyncApp, Context, Entity, SharedString, Subscription, WeakEntity, Window};
 use serde_json::json;
 use std::time::Duration;
 
@@ -34,7 +35,7 @@ fn same(tag: &str, desc: &str) -> bool {
     match t.strip_suffix('…') { Some(t) => !t.is_empty() && d.starts_with(t.trim_end()), None => t == d }
 }
 pub fn short(n: u64) -> String { if n < 1000 { n.to_string() } else if n < 1_000_000 { format!("{}k", (n + 500) / 1000) } else { format!("{:.1}M", n as f64 / 1e6) } }
-fn time(s: u64) -> String { if s < 60 { format!("{s}s") } else if s < 3600 { format!("{}m {:02}s", s / 60, s % 60) } else { format!("{}h {:02}m", s / 3600, s / 60 % 60) } }
+pub fn time(s: u64) -> String { if s < 60 { format!("{s}s") } else if s < 3600 { format!("{}m {:02}s", s / 60, s % 60) } else { format!("{}h {:02}m", s / 3600, s / 60 % 60) } }
 
 /// Works Claude's list for one session, always looking at the screen before the next key.
 pub struct Hand { pub id: String, pub this: WeakEntity<Relay>, pub cx: AsyncApp }
@@ -204,6 +205,9 @@ impl Relay {
     pub fn crew_list(&self, id: &str, small: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let all = self.crew(id, cx);
         let shells = self.open.get(id).filter(|o| o.closed.is_none()).map(|o| o.chat.read(cx).shells(o.started.elapsed())).unwrap_or_default();
+        // one you are looking at stays when it is done, or its last lines would be gone before you read them
+        let mut shells: Vec<_> = shells.into_iter().map(|x| (x, true)).collect();
+        if let Some(p) = self.peek.as_ref().filter(|p| p.id == id && !shells.iter().any(|x| x.0.id == p.shell.id)) { shells.push((p.shell.clone(), false)); }
         if all.is_empty() && shells.is_empty() { return None; }
         let busy = self.crewing.as_deref() == Some(id);
         let to = self.agent_on.as_ref().filter(|s| s.id == id).map(|s| s.tool.clone());
@@ -229,19 +233,30 @@ impl Relay {
                 .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(theme::t4()).children((!small).then(|| a.now.clone())))
                 .child(div().flex_none().text_size(px(13.)).text_color(theme::t3()).child(if a.tokens > 0 { format!("{} | {}{}", time(a.secs), short(a.tokens), if small { "" } else { " tokens" }) } else { time(a.secs) }))
                 .child(stop(format!("stop {}", a.tool).into(), "Stop").on_click(cx.listener(move |t, _, window, cx| { cx.stop_propagation(); t.crew_do(id.clone(), Some(a1.clone()), Do::Stop, window, cx) })))
-                .on_click(cx.listener(move |t, _, window, cx| t.see(&tool, window, cx)))
+                .on_click(cx.listener(move |t, _, window, cx| t.see(&tool, window, cx))).into_any_element()
         });
-        // what Claude Code calls "1 shell still running"; a click shows what it printed so far
-        let list = list.collect::<Vec<_>>().into_iter().chain(shells.into_iter().enumerate().map(|(i, x)| {
-            let file = x.file.clone();
-            div().id(("shell", i)).flex_none().h(px(32.)).px(px(10.)).flex().items_center().gap(px(9.)).rounded(px(5.))
-                .child(svg().path("ui/dia.svg").size(px(9.)).flex_none().text_color(theme::accent()).with_animation(("shell-beat", i), Animation::new(Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.35, 1.)), |v, t| v.opacity(t)))
+        // what Claude Code calls "1 shell still running"; a click shows what it prints
+        let list = list.collect::<Vec<_>>().into_iter().chain(shells.into_iter().enumerate().flat_map(|(i, (x, live))| {
+            let under = self.peek_box(&id, &x.id);
+            let (sid, file, x1) = (id.clone(), x.file.clone(), x.clone());
+            let seen = self.peek.as_ref().is_some_and(|p| p.open && p.id == id && p.shell.id == x.id);
+            let (talk, path) = (self.open.get(&id).map(|o| o.chat.clone()), x.file.clone());
+            let dia = svg().path("ui/dia.svg").size(px(9.)).flex_none();
+            let row = div().id(("shell", i)).flex_none().h(px(32.)).px(px(10.)).flex().items_center().gap(px(9.)).rounded(px(5.)).when(seen, |d| d.bg(theme::plate2()))
+                .child(if live { dia.text_color(theme::accent()).with_animation(("shell-beat", i), Animation::new(Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.35, 1.)), |v, t| v.opacity(t)).into_any_element() } else { dia.text_color(theme::t4()).into_any_element() })
                 .child(div().flex_none().label(px(13.)).text_color(theme::t3()).child(theme::up("Shell")))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(15.)).text_color(theme::t1()).child(x.what.split_whitespace().collect::<Vec<_>>().join(" ")))
-                .child(div().flex_none().text_size(px(13.)).text_color(theme::t3()).child("Still running"))
-                .when(!file.is_empty(), |d| d.cursor_pointer().hover(|s| s.bg(theme::plate2())).on_click(cx.listener(move |t, _, window, cx| t.open_path(file.clone(), window, cx))))
+                .child(div().flex_none().text_size(px(13.)).text_color(theme::t3()).child(if seen { self.peek_says(live) } else if live { "Still running".into() } else { "Finished".into() }))
+                .when(!file.is_empty(), |d| d.cursor_pointer().hover(|s| s.bg(theme::plate2()))
+                    .child(svg().path("ui/chev.svg").size(px(11.)).flex_none().text_color(theme::t4()).with_transformation(Transformation::rotate(percentage(if seen { 0. } else { 0.75 }))))
+                    .on_click(cx.listener(move |t, _, window, cx| t.peek_at(sid.clone(), x1.clone(), window, cx))))
+                .context_menu(move |m, _, _| {
+                    let Some(talk) = talk.clone().filter(|_| !path.is_empty()) else { return m };
+                    super::files::path_menu(m, path.clone(), move |d, p, cx| talk.update(cx, |_, cx| cx.emit(super::chat::ChatEvent::Act(d, p))))
+                }).into_any_element();
+            [Some(row), under].into_iter().flatten()
         }));
-        Some(div().flex_none().px(px(24.)).pb(px(12.)).mt(px(-8.)).flex().flex_col().children(head).child(div().id("crew").max_h(px(198.)).overflow_y_scroll().flex().flex_col().gap(px(1.)).children(main).children(list)).into_any_element())
+        Some(div().flex_none().px(px(24.)).pb(px(12.)).mt(px(-8.)).flex().flex_col().children(head).child(div().id("crew").max_h(px(198. + if self.peek.is_some() { self.peek_tall() } else { 0. })).overflow_y_scroll().flex().flex_col().gap(px(1.)).children(main).children(list)).into_any_element())
     }
 }
 

@@ -2,6 +2,9 @@
 // and the screen is read again after every key, so nothing is pressed on the wrong row.
 use super::backend::send;
 use super::panel::{parse, Block, Line, Panel};
+use super::rewind::{stage, Stage};
+use std::cell::Cell;
+use std::rc::Rc;
 use super::terminal::TermView;
 use super::theme::{self, Heading};
 use gpui::prelude::FluentBuilder as _;
@@ -29,7 +32,14 @@ pub struct Card {
     typed: Option<Instant>,
     chain: Option<Task<()>>,
     scroll: ScrollHandle,
+    /// The arrow went to another row: it has to be in view.
+    follow: Rc<Cell<bool>>,
+    was_on: Option<(usize, String)>,
     pub focus: FocusHandle,
+    /// Claude's "Rewind": how many messages like the chosen one come after it.
+    pub later: usize,
+    /// You are choosing what to restore, or just did: the row the arrow was on, and when it was last there.
+    pub undo: Option<(String, Instant)>,
     _subs: Vec<Subscription>,
 }
 /// The row you went to, shown before Claude has drawn it.
@@ -112,7 +122,7 @@ impl Card {
             cx.subscribe_in(&text, window, |c, _, e: &InputEvent, window, cx| if matches!(e, InputEvent::PressEnter { .. }) { c.answer(window, cx); }),
             cx.subscribe(&search, |c, _, e: &InputEvent, _| if matches!(e, InputEvent::Change) { c.typed = Some(Instant::now()); }),
         ];
-        Self { term, panel: None, real: None, lost: None, aim: None, nudged: None, set_for: None, rev: u64::MAX, quiet: false, text, search, typed: None, chain: None, scroll: ScrollHandle::new(), focus: cx.focus_handle(), _subs: subs }
+        Self { term, panel: None, real: None, lost: None, aim: None, nudged: None, set_for: None, rev: u64::MAX, quiet: false, text, search, typed: None, chain: None, scroll: ScrollHandle::new(), follow: Rc::default(), was_on: None, later: 0, undo: None, focus: cx.focus_handle(), _subs: subs }
     }
     fn read(&mut self, cx: &mut Context<Self>) {
         let t = self.term.read(cx);
@@ -121,6 +131,15 @@ impl Card {
         let mut p = parse(&t.styled(0));
         // a panel taller than the window (/usage): its top has scrolled out of view
         if p.is_none() && !t.screen().iter().any(|l| l.trim_start().starts_with("─────")) { p = parse(&t.styled(120)); }
+        match p.as_ref().and_then(stage) {
+            Some(Stage::List { at, seen, .. }) => {
+                self.undo = None;
+                let row = seen.iter().find(|s| s.0 == at).map(|s| &s.1);
+                if !self.quiet { self.later = seen.iter().filter(|s| s.0 < at && Some(&s.1) == row).count(); }
+            }
+            Some(Stage::What(row)) => self.undo = Some((row, Instant::now())),
+            None => {}
+        }
         if self.quiet { p = None; }
         self.real = p.clone();
         if p.is_none() && self.panel.is_some() && !self.quiet {
@@ -301,12 +320,22 @@ impl Card {
                     let aimed = self.aim.as_ref().filter(|a| a.nth == i);
                     let (cur, taken) = (if self.aim.is_some() { aimed.is_some() } else { r.cur }, aimed.is_some_and(|a| a.chosen));
                     if r.free { return self.field(&self.text).into_any_element(); }
-                    div().id(("row", i)).flex().items_center().gap(px(10.)).min_h(px(38.)).py(px(6.)).px(px(10.)).rounded(px(5.)).cursor_pointer().when(cur, |d| d.bg(theme::plate3())).when(self.chosen() && !taken, |d| d.opacity(0.4)).hover(|s| s.bg(theme::plate3()))
+                    div().id(("row", i)).relative().flex().items_center().gap(px(10.)).min_h(px(38.)).py(px(6.)).px(px(10.)).rounded(px(5.)).cursor_pointer().when(cur, |d| d.bg(theme::plate3())).when(self.chosen() && !taken, |d| d.opacity(0.4)).hover(|s| s.bg(theme::plate3()))
                         .children(r.boxed.then(|| div().flex_none().size(px(16.)).rounded(px(3.)).border_1().border_color(if r.on { theme::accent() } else { theme::t4() }).when(r.on, |d| d.bg(theme::accent()))))
                         .children(r.n.map(|n| div().flex_none().w(px(16.)).label(px(15.)).text_color(theme::t4()).child(n.to_string())))
                         .child(div().flex_1().min_w_0().child(div().text_color(theme::t1()).font_weight(FontWeight::MEDIUM).child(r.label.clone())).children((!r.desc.is_empty()).then(|| div().text_size(px(14.)).line_height(px(20.)).text_color(theme::t3()).child(r.desc.clone()))))
                         .children(r.now.then(|| div().flex_none().label(px(13.)).text_color(theme::accent()).child(theme::up("Current"))))
                         .children((!r.meta.is_empty()).then(|| div().flex_none().max_w(relative(0.5)).truncate().text_color(theme::t3()).child(r.meta.clone())))
+                        .children(cur.then(|| {
+                            let (follow, scroll) = (self.follow.clone(), self.scroll.clone());
+                            div().absolute().inset_0().child(canvas(move |b, window, _| if follow.take() {
+                                let (v, mut o) = (scroll.bounds(), scroll.offset());
+                                if v.size.height <= px(0.) { return; }
+                                if b.bottom() > v.bottom() { o.y -= b.bottom() - v.bottom(); } else if b.top() < v.top() { o.y += v.top() - b.top(); } else { return; }
+                                scroll.set_offset(o);
+                                window.refresh();
+                            }, |_, _, _, _| {}).size_full())
+                        }))
                         .children(taken.then(|| svg().path("ui/diao.svg").flex_none().size(px(14.)).text_color(theme::accent()).with_animation("taken", Animation::new(Duration::from_millis(1100)).repeat(), |v, t| v.with_transformation(Transformation::rotate(percentage(t))))))
                         .on_click(cx.listener(move |c, _, _, cx| c.row(i, None, cx))).into_any_element()
                 }
@@ -317,8 +346,10 @@ impl Card {
 
 impl Render for Card {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(p) = self.panel.clone() else { return div().into_any_element() };
+        let Some(p) = self.panel.clone() else { self.was_on = None; return div().into_any_element() };
         let rows = p.rows();
+        let on = self.aim.as_ref().map(|a| (a.nth, a.key.clone())).or_else(|| rows.iter().position(|r| r.cur).map(|i| (i, rows[i].key.clone())));
+        if on != self.was_on { self.was_on = on; self.follow.set(true); }
         let mut n = 0;
         let body: Vec<_> = p.blocks.iter().map(|b| self.block(b, &mut n, cx)).collect();
         let enter = p.hint("enter").map(|h| cap(&h.desc));

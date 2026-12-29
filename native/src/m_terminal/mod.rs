@@ -1368,6 +1368,8 @@ pub fn handle(ch: &str, a: &Args) -> Option<R> {
         "stop-session" => ok(stop_session(&a.str(0))),
         "get-active-sessions" => ok(active_sessions()),
         "rl-running-on" => ok(running_on()),
+        // the ones that run without a Relay by now (a second one that is gone, a lost connection)
+        "rl-take-back" => { back_done(); take_back(); ok(running_on()) }
         "get-active-terminals" => ok(active_terminals()),
         "get-shell-profiles" => ok(shell::refresh_shell_profiles()),
         "rl-shutdown-set" => ok(peers::set_armed(a.bool(0))),
